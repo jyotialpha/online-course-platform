@@ -17,7 +17,8 @@ import {
   Filter,
   SortAsc,
   SortDesc,
-  Users
+  Users,
+  DollarSign
 } from 'lucide-react';
 import ErrorBoundary from '../components/common/ErrorBoundary';
 import { API_BASE_URL } from '../config/api';
@@ -274,6 +275,13 @@ const AdminDashboardContent = () => {
       icon: <Users className="h-8 w-8 text-indigo-600" />,
       link: '/admin/students',
       buttonText: 'View Students',
+    },
+    {
+      title: 'Payment Analytics',
+      description: 'Monitor revenue, transactions, and payment performance',
+      icon: <DollarSign className="h-8 w-8 text-indigo-600" />,
+      link: '/admin/payments',
+      buttonText: 'View Analytics',
     },
     {
       title: 'Upload PDF',

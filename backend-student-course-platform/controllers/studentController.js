@@ -80,6 +80,38 @@ class StudentController {
       next(error);
     }
   }
+
+  async getPaymentAnalytics(req, res, next) {
+    try {
+      const Payment = require('../models/Payment');
+      
+      const totalRevenue = await Payment.aggregate([
+        { $match: { status: 'paid' } },
+        { $group: { _id: null, total: { $sum: '$amount' } } }
+      ]);
+
+      const totalTransactions = await Payment.countDocuments({ status: 'paid' });
+      const failedTransactions = await Payment.countDocuments({ status: 'failed' });
+      
+      const recentPayments = await Payment.find({ status: 'paid' })
+        .populate('userId', 'googleProfile.name googleProfile.email')
+        .populate('courseId', 'title price')
+        .sort({ paidAt: -1 })
+        .limit(10);
+
+      res.json({
+        status: 'success',
+        data: {
+          totalRevenue: totalRevenue[0]?.total || 0,
+          totalTransactions,
+          failedTransactions,
+          recentPayments
+        }
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
 }
 
 module.exports = new StudentController();

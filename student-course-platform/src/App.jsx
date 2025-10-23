@@ -21,6 +21,7 @@ import PDFUploadForm from './components/admin/PDFUploadForm';
 import MockTestForm from './components/admin/MockTestForm';
 import StudentDetails from './pages/admin/StudentDetails';
 import StudentDetailView from './pages/admin/StudentDetailView';
+import PaymentAnalytics from './pages/admin/PaymentAnalytics';
 import Login from './pages/Login';
 import ProtectedRoute from './components/common/ProtectedRoute';
 import CancellationRefund from './pages/CancellationRefund';
@@ -171,6 +172,14 @@ function AppContent() {
               element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <StudentDetailView />
+                </ProtectedRoute>
+              }
+            />
+            <Route 
+              path="/admin/payments" 
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <PaymentAnalytics />
                 </ProtectedRoute>
               }
             />

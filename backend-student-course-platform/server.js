@@ -16,6 +16,7 @@ const adminCoursesRoutes = require('./routes/adminCourses');
 const uploadRoutes = require('./routes/upload');
 const publicRoutes = require('./routes/public');
 const progressRoutes = require('./routes/progress');
+const paymentRoutes = require('./routes/payment');
 
 // Utils
 const connectDB = require('./config/db');
@@ -84,6 +85,7 @@ app.use('/api/admin', adminCoursesRoutes);
 app.use('/api/upload', uploadRoutes);
 app.use('/api/public', publicRoutes);
 app.use('/api/student', progressRoutes);
+app.use('/api/payment', paymentRoutes);
 
 // Root endpoint for backend
 app.get('/', (req, res) => {

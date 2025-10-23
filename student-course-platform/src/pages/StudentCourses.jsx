@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { BookOpen, Clock, CheckCircle, Users, Search, Filter, Star, Award, TrendingUp } from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
 import Swal from 'sweetalert2';
+import PaymentModal from '../components/student/PaymentModal';
 
 function StudentCourses() {
   const [courses, setCourses] = useState([]);
@@ -12,6 +13,7 @@ function StudentCourses() {
 
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState('all'); // all, free, paid
+  const [paymentModal, setPaymentModal] = useState({ isOpen: false, course: null });
 
   const getChapterCount = (subjects) => {
     return subjects?.reduce((total, subject) =>
@@ -65,6 +67,15 @@ function StudentCourses() {
   }, [courses, searchTerm, filterType]);
 
   const handleEnroll = async (courseId) => {
+    const course = courses.find(c => c._id === courseId);
+    
+    // Check if course is paid
+    if (!course.isFree && course.price > 0) {
+      setPaymentModal({ isOpen: true, course });
+      return;
+    }
+
+    // Handle free course enrollment
     setEnrolling(courseId);
     try {
       const token = localStorage.getItem('token');
@@ -83,23 +94,13 @@ function StudentCourses() {
           confirmButtonColor: '#10b981'
         });
       } else {
-        if (data.requiresPayment) {
-          Swal.fire({
-            title: 'Payment Required',
-            text: `This course costs ₹${data.price}. Payment integration coming soon!`,
-            icon: 'info',
-            confirmButtonText: 'OK',
-            confirmButtonColor: '#3b82f6'
-          });
-        } else {
-          Swal.fire({
-            title: 'Enrollment Failed',
-            text: data.message || 'Unable to enroll in course',
-            icon: 'error',
-            confirmButtonText: 'Try Again',
-            confirmButtonColor: '#ef4444'
-          });
-        }
+        Swal.fire({
+          title: 'Enrollment Failed',
+          text: data.message || 'Unable to enroll in course',
+          icon: 'error',
+          confirmButtonText: 'Try Again',
+          confirmButtonColor: '#ef4444'
+        });
       }
     } catch (error) {
       Swal.fire({
@@ -112,6 +113,10 @@ function StudentCourses() {
     } finally {
       setEnrolling(null);
     }
+  };
+
+  const handlePaymentSuccess = () => {
+    fetchCourses(); // Refresh courses
   };
 
   if (loading) {
@@ -376,6 +381,14 @@ function StudentCourses() {
           </div>
         )}
       </div>
+
+      {/* Payment Modal */}
+      <PaymentModal
+        isOpen={paymentModal.isOpen}
+        onClose={() => setPaymentModal({ isOpen: false, course: null })}
+        course={paymentModal.course}
+        onSuccess={handlePaymentSuccess}
+      />
     </div>
   );
 }

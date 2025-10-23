@@ -73,4 +73,10 @@ router.get('/students/:studentId',
   studentController.getStudentById
 );
 
+router.get('/payment-analytics', 
+  authenticateToken, 
+  restrictTo('admin'), 
+  studentController.getPaymentAnalytics
+);
+
 module.exports = router;
