@@ -11,7 +11,9 @@ router.get('/courses', async (req, res, next) => {
     const limit = parseInt(req.query.limit) || 6;
     const skip = (page - 1) * limit;
     
-    const courses = await courseService.getCoursesWithPagination({}, { createdAt: -1 }, skip, limit);
+    // Explicitly exclude deleted courses for public access
+    const filter = { isDeleted: { $ne: true } };
+    const courses = await courseService.getCoursesWithPagination(filter, { createdAt: -1 }, skip, limit);
     // console.log('Public courses found:', courses.length);
     
     // Ensure all courses have isFree field
