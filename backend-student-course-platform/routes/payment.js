@@ -25,11 +25,39 @@ router.get('/history',
   paymentController.getPaymentHistory
 );
 
+// Get my invoices
+router.get('/my-invoices', 
+  authenticateToken, 
+  restrictTo('student'), 
+  paymentController.getMyInvoices
+);
+
 // Admin: Get all payments
 router.get('/admin/all', 
   authenticateToken, 
   restrictTo('admin'), 
   paymentController.getAllPayments
+);
+
+// Generate invoice
+router.get('/invoice/:paymentId', 
+  authenticateToken, 
+  restrictTo('student'), 
+  paymentController.generateInvoice
+);
+
+// Download receipt PDF
+router.get('/receipt/:paymentId', 
+  authenticateToken, 
+  restrictTo('student'), 
+  paymentController.downloadReceipt
+);
+
+// Admin: Payment analytics
+router.get('/admin/analytics', 
+  authenticateToken, 
+  restrictTo('admin'), 
+  paymentController.getPaymentAnalytics
 );
 
 module.exports = router;

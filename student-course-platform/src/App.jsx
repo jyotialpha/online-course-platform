@@ -10,6 +10,7 @@ import Homepage from './pages/Homepage';
 import StudentDashboard from './pages/StudentDashboard';
 import StudentCourses from './pages/StudentCourses';
 import MyCourses from './pages/MyCourses';
+import MyInvoices from './pages/MyInvoices';
 import CourseLearning from './pages/CourseLearning';
 import MockTest from './pages/MockTest';
 import PerformanceAnalytics from './components/student/PerformanceAnalytics';
@@ -75,6 +76,14 @@ function AppContent() {
               element={
                 <ProtectedRoute allowedRoles={['student']}>
                   <MyCourses />
+                </ProtectedRoute>
+              }
+            />
+            <Route 
+              path="/student/my-invoices" 
+              element={
+                <ProtectedRoute allowedRoles={['student']}>
+                  <MyInvoices />
                 </ProtectedRoute>
               }
             />

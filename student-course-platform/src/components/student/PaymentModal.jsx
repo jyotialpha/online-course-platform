@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { X, CreditCard, Shield, Lock } from 'lucide-react';
 import { API_BASE_URL } from '../../config/api';
 import Swal from 'sweetalert2';
+import InvoiceModal from './InvoiceModal';
 
 const PaymentModal = ({ isOpen, onClose, course, onSuccess }) => {
   const [loading, setLoading] = useState(false);
+  const [invoiceModal, setInvoiceModal] = useState({ isOpen: false, data: null });
 
   if (!isOpen) return null;
 
@@ -53,15 +55,26 @@ const PaymentModal = ({ isOpen, onClose, course, onSuccess }) => {
             const verifyData = await verifyResponse.json();
 
             if (verifyResponse.ok) {
+              // Fetch invoice data
+              const invoiceResponse = await fetch(`${API_BASE_URL}/api/payment/invoice/${verifyData.data.paymentRecordId}`, {
+                headers: {
+                  'Authorization': `Bearer ${token}`
+                }
+              });
+              
+              if (invoiceResponse.ok) {
+                const invoiceData = await invoiceResponse.json();
+                setInvoiceModal({ isOpen: true, data: invoiceData.data.invoice });
+              }
+              
               Swal.fire({
                 title: 'Payment Successful!',
-                text: 'You have been enrolled in the course successfully.',
+                text: 'You have been enrolled in the course successfully. Your invoice is ready!',
                 icon: 'success',
-                confirmButtonText: 'Start Learning',
+                confirmButtonText: 'View Invoice',
                 confirmButtonColor: '#10b981'
               });
               onSuccess();
-              onClose();
             } else {
               throw new Error(verifyData.message || 'Payment verification failed');
             }
@@ -158,6 +171,13 @@ const PaymentModal = ({ isOpen, onClose, course, onSuccess }) => {
           This is a one-time payment for lifetime access.
         </p>
       </div>
+
+      {/* Invoice Modal */}
+      <InvoiceModal
+        isOpen={invoiceModal.isOpen}
+        onClose={() => setInvoiceModal({ isOpen: false, data: null })}
+        invoiceData={invoiceModal.data}
+      />
     </div>
   );
 };

@@ -21,6 +21,13 @@ const PaymentSchema = new mongoose.Schema({
     userEmail: { type: String },
     userName: { type: String },
     courseTitle: { type: String }
+  },
+  invoice: {
+    invoiceNumber: { type: String, unique: true },
+    registrationFee: { type: Number, default: 49 },
+    courseFee: { type: Number },
+    totalAmount: { type: Number },
+    generatedAt: { type: Date }
   }
 });
 
