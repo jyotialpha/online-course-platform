@@ -120,31 +120,54 @@ router.get('/protected/student/my-courses', authenticateToken, restrictTo('stude
     
     console.log('User found, enrolled courses count:', user.enrolledCourses.length);
     
-    // Format enrolled courses with enrollment details, filter out deleted courses
+    // Format enrolled courses with enrollment details, handle deleted/expired courses
     const enrolledCourses = user.enrolledCourses
-      .filter(enrollment => {
-        const hasValidCourse = enrollment.courseId && enrollment.courseId._id;
-        if (!hasValidCourse) {
-          console.log('Filtering out null/deleted course for enrollment:', enrollment._id);
-        }
-        return hasValidCourse;
-      })
       .map(enrollment => {
         try {
+          if (!enrollment.courseId || !enrollment.courseId._id) {
+            return {
+              _id: 'deleted',
+              title: 'Course Deleted',
+              description: 'This course has been removed by the administrator',
+              status: 'deleted',
+              enrollmentDetails: {
+                enrolledAt: enrollment.enrolledAt,
+                status: 'deleted',
+                amount: enrollment.amount
+              }
+            };
+          }
+          
+          const course = enrollment.courseId.toObject();
+          
+          // Check if course is expired
+          if (course.expiresAt && course.expiresAt <= new Date()) {
+            course.status = 'expired';
+          }
+          
           return {
-            ...enrollment.courseId.toObject(),
+            ...course,
             enrollmentDetails: {
               enrolledAt: enrollment.enrolledAt,
-              status: enrollment.status,
+              status: course.isDeleted ? 'deleted' : (course.status || enrollment.status),
               amount: enrollment.amount
             }
           };
         } catch (mapError) {
           console.error('Error mapping enrollment:', enrollment._id, mapError);
-          return null;
+          return {
+            _id: 'error',
+            title: 'Course Unavailable',
+            description: 'Unable to load course information',
+            status: 'error',
+            enrollmentDetails: {
+              enrolledAt: enrollment.enrolledAt,
+              status: 'error',
+              amount: enrollment.amount
+            }
+          };
         }
-      })
-      .filter(course => course !== null);
+      });
     
     console.log('Processed enrolled courses count:', enrolledCourses.length);
     
@@ -181,16 +204,33 @@ router.get('/protected/student/course/:courseId', authenticateToken, restrictTo(
       return res.status(403).json({ message: 'Not enrolled in this course' });
     }
     
-    // Get course details
-    const course = await courseService.getCourse(courseId);
-    if (!course) {
-      return res.status(404).json({ message: 'Course not found' });
+    try {
+      const courseRepository = require('../repositories/courseRepository');
+      const course = await courseRepository.getByIdForStudent(courseId);
+      
+      res.json({
+        status: 'success',
+        data: { course }
+      });
+    } catch (courseError) {
+      if (courseError.message === 'COURSE_DELETED') {
+        return res.status(410).json({
+          status: 'error',
+          code: 'COURSE_DELETED',
+          message: 'This course has been removed by the administrator'
+        });
+      }
+      
+      if (courseError.message === 'COURSE_EXPIRED') {
+        return res.status(410).json({
+          status: 'error',
+          code: 'COURSE_EXPIRED', 
+          message: 'This course has expired. Access is no longer available.'
+        });
+      }
+      
+      throw courseError;
     }
-    
-    res.json({
-      status: 'success',
-      data: { course }
-    });
   } catch (error) {
     next(error);
   }
@@ -253,7 +293,14 @@ router.get('/protected/pdf-viewer/:courseId/:subjectIndex/:chapterIndex', async 
     const { courseId, subjectIndex, chapterIndex } = req.params;
     const userId = req.user.id;
     
-    const user = await User.findById(userId);
+    const user = await User.findById(userId)
+      .select('enrolledCourses')
+      .lean();
+    
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    
     const isEnrolled = user.enrolledCourses.some(enrollment => 
       enrollment.courseId.toString() === courseId
     );
@@ -262,12 +309,26 @@ router.get('/protected/pdf-viewer/:courseId/:subjectIndex/:chapterIndex', async 
       return res.status(403).json({ message: 'Not enrolled in this course' });
     }
     
+    try {
+      const courseRepository = require('../repositories/courseRepository');
+      const course = await courseRepository.getByIdForStudent(courseId);
+      const chapter = course.subjects?.[parseInt(subjectIndex)]?.chapters?.[parseInt(chapterIndex)];
+      
+      if (!chapter || !chapter.pdf) {
+        return res.status(404).json({ message: 'PDF not found' });
+      }
+    } catch (courseError) {
+      if (courseError.message === 'COURSE_DELETED') {
+        return res.status(410).json({ message: 'Course has been removed' });
+      }
+      if (courseError.message === 'COURSE_EXPIRED') {
+        return res.status(410).json({ message: 'Course has expired' });
+      }
+      throw courseError;
+    }
+    
     const course = await courseService.getCourse(courseId);
     const chapter = course.subjects?.[parseInt(subjectIndex)]?.chapters?.[parseInt(chapterIndex)];
-    
-    if (!chapter || !chapter.pdf) {
-      return res.status(404).json({ message: 'PDF not found' });
-    }
     
     const response = await axios({
       method: 'GET',
@@ -312,7 +373,14 @@ router.get('/protected/pdf-viewer/:courseId/:chapterIndex', async (req, res, nex
     const { courseId, chapterIndex } = req.params;
     const userId = req.user.id;
     
-    const user = await User.findById(userId);
+    const user = await User.findById(userId)
+      .select('enrolledCourses')
+      .lean();
+    
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
+    
     const isEnrolled = user.enrolledCourses.some(enrollment => 
       enrollment.courseId.toString() === courseId
     );
@@ -321,11 +389,43 @@ router.get('/protected/pdf-viewer/:courseId/:chapterIndex', async (req, res, nex
       return res.status(403).json({ message: 'Not enrolled in this course' });
     }
     
+    try {
+      const courseRepository = require('../repositories/courseRepository');
+      const course = await courseRepository.getByIdForStudent(courseId);
+      
+      // Try new structure first, fallback to old structure
+      let chapter = null;
+      if (course.subjects && course.subjects.length > 0) {
+        // New structure - find chapter by flattening all chapters
+        let flatIndex = parseInt(chapterIndex);
+        for (const subject of course.subjects) {
+          if (flatIndex < subject.chapters.length) {
+            chapter = subject.chapters[flatIndex];
+            break;
+          }
+          flatIndex -= subject.chapters.length;
+        }
+      } else {
+        // Old structure
+        chapter = course.chapters?.[parseInt(chapterIndex)];
+      }
+      
+      if (!chapter || !chapter.pdf) {
+        return res.status(404).json({ message: 'PDF not found' });
+      }
+    } catch (courseError) {
+      if (courseError.message === 'COURSE_DELETED') {
+        return res.status(410).json({ message: 'Course has been removed' });
+      }
+      if (courseError.message === 'COURSE_EXPIRED') {
+        return res.status(410).json({ message: 'Course has expired' });
+      }
+      throw courseError;
+    }
+    
     const course = await courseService.getCourse(courseId);
-    // Try new structure first, fallback to old structure
     let chapter = null;
     if (course.subjects && course.subjects.length > 0) {
-      // New structure - find chapter by flattening all chapters
       let flatIndex = parseInt(chapterIndex);
       for (const subject of course.subjects) {
         if (flatIndex < subject.chapters.length) {
@@ -335,12 +435,7 @@ router.get('/protected/pdf-viewer/:courseId/:chapterIndex', async (req, res, nex
         flatIndex -= subject.chapters.length;
       }
     } else {
-      // Old structure
       chapter = course.chapters?.[parseInt(chapterIndex)];
-    }
-    
-    if (!chapter || !chapter.pdf) {
-      return res.status(404).json({ message: 'PDF not found' });
     }
     
     const response = await axios({

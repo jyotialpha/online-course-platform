@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { BookOpen, FileText, HelpCircle, ArrowLeft, ArrowRight, Lock, CheckCircle, Maximize2, Minimize2, Monitor, Smartphone, Menu, X, RotateCcw, ChevronUp, ChevronDown } from 'lucide-react';
+import { BookOpen, FileText, HelpCircle, ArrowLeft, ArrowRight, Lock, CheckCircle, Maximize2, Minimize2, Monitor, Smartphone, Menu, X, RotateCcw, ChevronUp, ChevronDown, Clock } from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
 import SecurePDFViewer from '../components/student/SecurePDFViewer';
 import progressService from '../services/progressService';
@@ -28,23 +28,50 @@ function CourseLearning() {
   const fetchCourse = async () => {
     try {
       const token = localStorage.getItem('token');
+      if (!token) {
+        setError('Authentication required. Please log in again.');
+        return;
+      }
+      
       const response = await fetch(`${API_BASE_URL}/api/protected/student/course/${courseId}`, {
         headers: { Authorization: `Bearer ${token}` }
       });
       
       if (response.ok) {
         const data = await response.json();
+        if (!data.data?.course) {
+          setError('Course data is unavailable.');
+          return;
+        }
         setCourse(data.data.course);
         // Expand first subject by default
         if (data.data.course.subjects?.length > 0) {
           setExpandedSubjects({ 0: true });
         }
+      } else if (response.status === 410) {
+        const errorData = await response.json().catch(() => ({}));
+        if (errorData.code === 'COURSE_DELETED') {
+          setError('This course has been removed by the administrator. You can no longer access its content.');
+        } else if (errorData.code === 'COURSE_EXPIRED') {
+          setError('This course has expired. Access is no longer available.');
+        } else {
+          setError(errorData.message || 'Course is no longer available');
+        }
+      } else if (response.status === 403) {
+        setError('You are not enrolled in this course or your access has been revoked.');
+      } else if (response.status === 404) {
+        setError('Course not found. It may have been removed.');
       } else {
-        const errorData = await response.json();
-        setError(errorData.message || 'Failed to load course');
+        const errorData = await response.json().catch(() => ({}));
+        setError(errorData.message || `Failed to load course (Error ${response.status})`);
       }
     } catch (error) {
-      setError('Failed to load course');
+      console.error('Course fetch error:', error);
+      if (error.name === 'TypeError' && error.message.includes('fetch')) {
+        setError('Network error. Please check your connection and try again.');
+      } else {
+        setError('An unexpected error occurred. Please try again.');
+      }
     } finally {
       setLoading(false);
     }
@@ -53,9 +80,11 @@ function CourseLearning() {
   const fetchProgress = async () => {
     try {
       const progressData = await progressService.getCourseProgress(courseId);
-      setProgress(progressData.data.progress);
+      setProgress(progressData.data?.progress || null);
     } catch (error) {
       console.error('Failed to fetch progress:', error);
+      // Don't show error to user for progress fetch failure
+      setProgress(null);
     }
   };
 
@@ -91,13 +120,36 @@ function CourseLearning() {
   }
 
   if (error) {
+    const isDeleted = error.includes('removed by the administrator');
+    const isExpired = error.includes('expired');
+    
     return (
-      <div className="min-h-screen bg-gray-900 flex items-center justify-center">
-        <div className="text-center">
-          <p className="text-red-400 text-xl mb-4">{error}</p>
+      <div className="min-h-screen bg-gray-900 flex items-center justify-center p-4">
+        <div className="text-center max-w-md">
+          <div className={`w-16 h-16 mx-auto mb-4 rounded-full flex items-center justify-center ${
+            isDeleted ? 'bg-red-500/20 border-2 border-red-500/30' : 
+            isExpired ? 'bg-orange-500/20 border-2 border-orange-500/30' : 
+            'bg-red-500/20 border-2 border-red-500/30'
+          }`}>
+            {isDeleted ? (
+              <X className="w-8 h-8 text-red-400" />
+            ) : isExpired ? (
+              <Clock className="w-8 h-8 text-orange-400" />
+            ) : (
+              <X className="w-8 h-8 text-red-400" />
+            )}
+          </div>
+          <h2 className={`text-2xl font-bold mb-2 ${
+            isDeleted ? 'text-red-400' : 
+            isExpired ? 'text-orange-400' : 
+            'text-red-400'
+          }`}>
+            {isDeleted ? 'Course Deleted' : isExpired ? 'Course Expired' : 'Course Unavailable'}
+          </h2>
+          <p className="text-gray-300 text-lg mb-6">{error}</p>
           <button
             onClick={() => navigate('/student/my-courses')}
-            className="px-6 py-2 bg-gradient-to-r from-cyan-500 to-purple-500 text-white rounded-xl"
+            className="px-6 py-3 bg-gradient-to-r from-cyan-500 to-purple-500 text-white rounded-xl hover:from-cyan-600 hover:to-purple-600 transition-all"
           >
             Back to My Courses
           </button>

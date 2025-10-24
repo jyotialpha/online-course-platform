@@ -30,6 +30,49 @@ class CourseRepository {
     }
   }
 
+  async softDelete(courseId) {
+    if (!courseId) {
+      throw new Error('Course ID is required');
+    }
+    
+    try {
+      const course = await Course.findByIdAndUpdate(
+        courseId, 
+        { 
+          isDeleted: true, 
+          deletedAt: new Date(),
+          status: 'deleted'
+        }, 
+        { new: true, runValidators: true }
+      );
+      if (!course) {
+        throw new Error('Course not found');
+      }
+      return course;
+    } catch (error) {
+      if (error.name === 'CastError') {
+        throw new Error('Invalid course ID format');
+      }
+      throw new Error(`Error soft deleting course: ${error.message}`);
+    }
+  }
+
+  async updateExpiredCourses(currentDate) {
+    try {
+      return await Course.updateMany(
+        { 
+          expiresAt: { $lte: currentDate },
+          status: 'active'
+        },
+        { 
+          status: 'expired'
+        }
+      );
+    } catch (error) {
+      throw new Error(`Error updating expired courses: ${error.message}`);
+    }
+  }
+
   async getById(courseId) {
     try {
       const course = await Course.findById(courseId);
@@ -37,6 +80,36 @@ class CourseRepository {
       return course;
     } catch (error) {
       throw new Error(`Error finding course: ${error.message}`);
+    }
+  }
+
+  async getByIdForStudent(courseId) {
+    if (!courseId) {
+      throw new Error('Course ID is required');
+    }
+    
+    try {
+      const course = await Course.findById(courseId);
+      if (!course) {
+        throw new Error('Course not found');
+      }
+      
+      if (course.isDeleted) {
+        throw new Error('COURSE_DELETED');
+      }
+      
+      if (course.expiresAt && course.expiresAt <= new Date()) {
+        // Update status atomically
+        await Course.findByIdAndUpdate(courseId, { status: 'expired' });
+        throw new Error('COURSE_EXPIRED');
+      }
+      
+      return course;
+    } catch (error) {
+      if (error.name === 'CastError') {
+        throw new Error('Invalid course ID format');
+      }
+      throw error;
     }
   }
 

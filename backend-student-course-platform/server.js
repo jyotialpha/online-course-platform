@@ -22,6 +22,7 @@ const paymentRoutes = require('./routes/payment');
 const connectDB = require('./config/db');
 const AppError = require('./utils/appError');
 const globalErrorHandler = require('./middleware/error');
+const cronService = require('./services/cronService');
 
 // Create express app
 const app = express();
@@ -131,6 +132,9 @@ app.use(globalErrorHandler);
 // Start server
 const server = app.listen(port, () => {
   console.log(`Server running on port ${port} in ${process.env.NODE_ENV || 'development'} mode`);
+  
+  // Start cron jobs
+  cronService.start();
 });
 
 // Handle unhandled promise rejections

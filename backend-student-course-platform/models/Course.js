@@ -27,7 +27,16 @@ const CourseSchema = new mongoose.Schema({
   price: { type: Number, required: true, default: 0 },
   isFree: { type: Boolean, default: true },
   thumbnail: { type: String },
-  subjects: [SubjectSchema]
+  subjects: [SubjectSchema],
+  // Course lifecycle management
+  isDeleted: { type: Boolean, default: false },
+  deletedAt: { type: Date },
+  expiresAt: { type: Date }, // For paid courses - 1 year from creation
+  status: { 
+    type: String, 
+    enum: ['active', 'expired', 'deleted'], 
+    default: 'active' 
+  }
 }, { timestamps: true });
 
 module.exports = mongoose.model('Course', CourseSchema);

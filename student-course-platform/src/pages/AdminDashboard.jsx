@@ -161,9 +161,22 @@ const AdminDashboardContent = () => {
   };
 
   const handleDeleteCourse = async (courseId) => {
+    // Find the course to check if it's already deleted
+    const course = courses.find(c => c._id === courseId);
+    if (course?.isDeleted) {
+      Swal.fire({
+        title: 'Already Deleted',
+        text: 'This course has already been deleted.',
+        icon: 'info',
+        confirmButtonText: 'OK',
+        confirmButtonColor: '#6b7280'
+      });
+      return;
+    }
+
     const result = await Swal.fire({
       title: 'Delete Course?',
-      text: 'This action cannot be undone. All chapters and questions will be permanently deleted.',
+      text: course?.isFree ? 'This free course will be deleted permanently.' : 'Paid courses cannot be deleted - they will expire after 1 year.',
       icon: 'warning',
       showCancelButton: true,
       confirmButtonColor: '#ef4444',
@@ -184,20 +197,17 @@ const AdminDashboardContent = () => {
         credentials: 'include',
       });
 
-      if (response.status === 204) {
+      if (response.ok) {
+        const data = await response.json();
         Swal.fire({
           title: 'Deleted!',
-          text: 'Course deleted successfully!',
+          text: data.message || 'Course deleted successfully!',
           icon: 'success',
           confirmButtonText: 'OK',
           confirmButtonColor: '#10b981'
         });
-        // Refresh current page, but if it's empty and not first page, go to previous page
-        if (courses.length === 1 && currentPage > 1) {
-          handlePageChange(currentPage - 1);
-        } else {
-          fetchCourses(currentPage, searchTerm, sortBy, sortOrder);
-        }
+        // Refresh current page to show updated status
+        fetchCourses(currentPage, searchTerm, sortBy, sortOrder);
       } else {
         const errorData = await response.json().catch(() => ({}));
         Swal.fire({
@@ -439,6 +449,9 @@ const AdminDashboardContent = () => {
                       Price
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                      Status
+                    </th>
+                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                       Chapters
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
@@ -471,6 +484,17 @@ const AdminDashboardContent = () => {
                         <span className="text-sm text-gray-900">₹{course.price}</span>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
+                        <span className={`px-2 py-1 text-xs font-medium rounded-full ${
+                          course.isDeleted 
+                            ? 'bg-red-100 text-red-800' 
+                            : course.status === 'expired'
+                            ? 'bg-orange-100 text-orange-800'
+                            : 'bg-green-100 text-green-800'
+                        }`}>
+                          {course.isDeleted ? 'Deleted' : course.status === 'expired' ? 'Expired' : 'Active'}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
                         <span className="text-sm text-gray-900">{course.chapters?.length || 0} chapters</span>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
@@ -496,8 +520,13 @@ const AdminDashboardContent = () => {
                           </button>
                           <button
                             onClick={() => handleDeleteCourse(course._id)}
-                            className="text-red-600 hover:text-red-900 p-1"
-                            title="Delete Course"
+                            disabled={course.isDeleted}
+                            className={`p-1 ${
+                              course.isDeleted 
+                                ? 'text-gray-400 cursor-not-allowed' 
+                                : 'text-red-600 hover:text-red-900'
+                            }`}
+                            title={course.isDeleted ? 'Already Deleted' : 'Delete Course'}
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>

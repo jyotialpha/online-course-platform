@@ -27,8 +27,16 @@ class CourseController {
 
   async deleteCourse(req, res, next) {
     try {
-      await courseService.deleteCourseWithFiles(req.params.courseId);
-      res.status(204).send();
+      const deletedCourse = await courseService.deleteCourseWithFiles(req.params.courseId);
+      res.json({
+        status: 'success',
+        message: `Course "${deletedCourse.title}" has been deleted successfully`,
+        data: { 
+          courseId: deletedCourse._id,
+          title: deletedCourse.title,
+          deletedAt: new Date()
+        }
+      });
     } catch (error) {
       next(error);
     }

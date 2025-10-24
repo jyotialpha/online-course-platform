@@ -1,10 +1,7 @@
 const courseRepository = require('../repositories/courseRepository');
 
 class CourseService {
-  async createCourse(courseData) {
-    this.validateCourseData(courseData);
-    return await courseRepository.create(courseData);
-  }
+
 
   async updateCourse(courseId, updateData) {
     this.validateCourseData(updateData, true);
@@ -12,23 +9,68 @@ class CourseService {
   }
 
   async deleteCourse(courseId) {
-    return await courseRepository.delete(courseId);
+    if (!courseId || typeof courseId !== 'string') {
+      throw new Error('Valid course ID is required');
+    }
+    
+    try {
+      const course = await courseRepository.getById(courseId);
+      
+      // Check if course is paid - paid courses cannot be deleted
+      if (!course.isFree && course.price > 0) {
+        throw new Error('Paid courses cannot be deleted. They will expire automatically after 1 year.');
+      }
+      
+      // Check if course is already deleted
+      if (course.isDeleted) {
+        throw new Error('Course is already deleted');
+      }
+      
+      // Only free courses can be deleted
+      return await courseRepository.softDelete(courseId);
+    } catch (error) {
+      if (error.message.includes('Course not found')) {
+        throw new Error('Course not found or has been removed');
+      }
+      throw error;
+    }
   }
 
   async deleteCourseWithFiles(courseId) {
+    if (!courseId || typeof courseId !== 'string') {
+      throw new Error('Valid course ID is required');
+    }
+    
     try {
-      // Get course data first to delete associated files
       const course = await courseRepository.getById(courseId);
       
-      // Delete course from database
-      await courseRepository.delete(courseId);
+      // Check if course is paid
+      if (!course.isFree && course.price > 0) {
+        throw new Error('Paid courses cannot be deleted. They will expire automatically after 1 year.');
+      }
       
-      // Delete associated files from S3
-      await this.deleteAssociatedFiles(course);
+      // Check if course is already deleted
+      if (course.isDeleted) {
+        throw new Error('Course is already deleted');
+      }
+      
+      // Soft delete course (mark as deleted)
+      await courseRepository.softDelete(courseId);
+      
+      // Delete associated files from S3 for free courses only
+      try {
+        await this.deleteAssociatedFiles(course);
+      } catch (fileError) {
+        console.error('Warning: Failed to delete some course files:', fileError.message);
+        // Don't fail the entire operation if file deletion fails
+      }
       
       return course;
     } catch (error) {
-      throw new Error(`Error deleting course with files: ${error.message}`);
+      if (error.message.includes('Course not found')) {
+        throw new Error('Course not found or has been removed');
+      }
+      throw new Error(`Error deleting course: ${error.message}`);
     }
   }
 
@@ -98,6 +140,19 @@ class CourseService {
     return await courseRepository.getWithPagination(filter, sort, skip, limit);
   }
 
+  // Admin-specific methods that include deleted courses
+  async getAllCoursesForAdmin() {
+    return await courseRepository.getAll();
+  }
+
+  async getCourseCountForAdmin(filter = {}) {
+    return await courseRepository.getCount(filter);
+  }
+
+  async getCoursesWithPaginationForAdmin(filter = {}, sort = {}, skip = 0, limit = 10) {
+    return await courseRepository.getWithPagination(filter, sort, skip, limit);
+  }
+
   async getTotalChapters(filter = {}) {
     // console.log('CourseService: getTotalChapters called with filter:', filter);
     return await courseRepository.getTotalChapters(filter);
@@ -106,6 +161,32 @@ class CourseService {
   async getTotalQuestions(filter = {}) {
     // console.log('CourseService: getTotalQuestions called with filter:', filter);
     return await courseRepository.getTotalQuestions(filter);
+  }
+
+  async createCourse(courseData) {
+    this.validateCourseData(courseData);
+    
+    // Set expiration date for paid courses (1 year from creation)
+    if (!courseData.isFree && courseData.price > 0) {
+      const expirationDate = new Date();
+      expirationDate.setFullYear(expirationDate.getFullYear() + 1);
+      courseData.expiresAt = expirationDate;
+    }
+    
+    return await courseRepository.create(courseData);
+  }
+
+  // Method to check and update expired courses
+  async updateExpiredCourses() {
+    try {
+      const now = new Date();
+      const result = await courseRepository.updateExpiredCourses(now);
+      console.log(`Updated ${result.modifiedCount} expired courses`);
+      return result;
+    } catch (error) {
+      console.error('Failed to update expired courses:', error.message);
+      throw new Error(`Failed to update expired courses: ${error.message}`);
+    }
   }
 
   validateCourseData(courseData, isUpdate = false) {

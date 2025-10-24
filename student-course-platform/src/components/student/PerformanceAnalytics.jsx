@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { BarChart3, TrendingUp, Clock, Award, BookOpen, Target, Calendar, ArrowUp, ArrowDown } from 'lucide-react';
+import { BarChart3, TrendingUp, Clock, Award, BookOpen, Target, Calendar, ArrowUp, ArrowDown, X, AlertTriangle } from 'lucide-react';
 import progressService from '../../services/progressService';
 
 function PerformanceAnalytics() {
@@ -204,17 +204,51 @@ function PerformanceAnalytics() {
                   initial={{ opacity: 0, x: -20 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ delay: 0.6 + index * 0.1 }}
-                  className="bg-white/5 rounded-xl lg:rounded-2xl p-3 lg:p-4 border border-white/10"
+                  className={`rounded-xl lg:rounded-2xl p-3 lg:p-4 border transition-all ${
+                    course.courseStatus === 'deleted' 
+                      ? 'bg-red-500/10 border-red-500/30' 
+                      : course.courseStatus === 'expired'
+                      ? 'bg-orange-500/10 border-orange-500/30'
+                      : 'bg-white/5 border-white/10'
+                  }`}
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-3 lg:mb-4">
                     <div className="flex-1 mb-2 sm:mb-0">
-                      <h3 className="text-white font-semibold text-base lg:text-lg">{course.courseName}</h3>
+                      <div className="flex items-center gap-2 mb-1">
+                        <h3 className={`font-semibold text-base lg:text-lg ${
+                          course.courseStatus === 'deleted' ? 'text-red-400' :
+                          course.courseStatus === 'expired' ? 'text-orange-400' :
+                          'text-white'
+                        }`}>
+                          {course.courseName}
+                        </h3>
+                        {course.courseStatus === 'deleted' && (
+                          <span className="px-2 py-1 bg-red-500/20 text-red-400 text-xs rounded-full flex items-center gap-1">
+                            <X className="w-3 h-3" />
+                            Deleted
+                          </span>
+                        )}
+                        {course.courseStatus === 'expired' && (
+                          <span className="px-2 py-1 bg-orange-500/20 text-orange-400 text-xs rounded-full flex items-center gap-1">
+                            <AlertTriangle className="w-3 h-3" />
+                            Expired
+                          </span>
+                        )}
+                      </div>
                       <p className="text-gray-400 text-xs lg:text-sm">
                         {course.testsCompleted} tests • {Math.round(course.timeSpent / 60)}h studied
+                        {course.courseStatus === 'deleted' && ' • Course no longer available'}
+                        {course.courseStatus === 'expired' && ' • Access expired'}
                       </p>
                     </div>
                     <div className="text-left sm:text-right">
-                      <div className="text-xl lg:text-2xl font-bold text-cyan-400">{course.averageScore}%</div>
+                      <div className={`text-xl lg:text-2xl font-bold ${
+                        course.courseStatus === 'deleted' ? 'text-red-400' :
+                        course.courseStatus === 'expired' ? 'text-orange-400' :
+                        'text-cyan-400'
+                      }`}>
+                        {course.averageScore}%
+                      </div>
                       <div className="text-gray-400 text-xs lg:text-sm">Avg Score</div>
                     </div>
                   </div>

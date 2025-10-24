@@ -2,7 +2,7 @@ import { useAuth } from '../context/AuthContext';
 import { Link, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { BookOpen, Award, TrendingUp, Clock, ArrowRight, Sparkles, Play, Calendar, CheckCircle, Star, BarChart3 } from 'lucide-react';
+import { BookOpen, Award, TrendingUp, Clock, ArrowRight, Sparkles, Play, Calendar, CheckCircle, Star, BarChart3, X } from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
 import progressService from '../services/progressService';
 
@@ -248,7 +248,11 @@ function StudentDashboard() {
                   initial={{ opacity: 0, y: 30 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: 0.6 + index * 0.1 }}
-                  className="group bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-xl rounded-3xl overflow-hidden border border-white/20 hover:border-cyan-500/50 hover:shadow-2xl hover:shadow-cyan-500/20 transition-all duration-300 hover:-translate-y-2"
+                  className={`group bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-xl rounded-3xl overflow-hidden border transition-all duration-300 ${
+                    course.enrollmentDetails?.status === 'deleted' || course.status === 'deleted' || course.status === 'expired'
+                      ? 'border-red-500/30 opacity-75' 
+                      : 'border-white/20 hover:border-cyan-500/50 hover:shadow-2xl hover:shadow-cyan-500/20 hover:-translate-y-2'
+                  }`}
                 >
                   <div className="relative h-40 overflow-hidden">
                     {course.thumbnail ? (
@@ -266,10 +270,22 @@ function StudentDashboard() {
                     
                     {/* Status Badge */}
                     <div className="absolute top-3 left-3">
-                      <div className="bg-gradient-to-r from-green-500 to-emerald-500 text-white px-2 py-1 rounded-full text-xs font-bold flex items-center gap-1">
-                        <CheckCircle className="w-3 h-3" />
-                        ENROLLED
-                      </div>
+                      {course.enrollmentDetails?.status === 'deleted' || course.status === 'deleted' ? (
+                        <div className="bg-gradient-to-r from-red-500 to-red-600 text-white px-2 py-1 rounded-full text-xs font-bold flex items-center gap-1">
+                          <X className="w-3 h-3" />
+                          DELETED
+                        </div>
+                      ) : course.status === 'expired' ? (
+                        <div className="bg-gradient-to-r from-orange-500 to-orange-600 text-white px-2 py-1 rounded-full text-xs font-bold flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          EXPIRED
+                        </div>
+                      ) : (
+                        <div className="bg-gradient-to-r from-green-500 to-emerald-500 text-white px-2 py-1 rounded-full text-xs font-bold flex items-center gap-1">
+                          <CheckCircle className="w-3 h-3" />
+                          ENROLLED
+                        </div>
+                      )}
                     </div>
                     
                     {/* Progress Badge */}
@@ -331,13 +347,25 @@ function StudentDashboard() {
                     </div>
                     
                     {/* Action Button */}
-                    <button 
-                      onClick={() => navigate(`/student/course/${course._id}`)}
-                      className="w-full px-4 py-2.5 bg-gradient-to-r from-cyan-500 to-purple-500 text-white font-semibold rounded-xl hover:from-cyan-600 hover:to-purple-600 transition-all duration-300 flex items-center justify-center gap-2 text-sm group-hover:shadow-lg group-hover:shadow-cyan-500/25"
-                    >
-                      <Play className="w-4 h-4" />
-                      Continue Learning
-                    </button>
+                    {course.enrollmentDetails?.status === 'deleted' || course.status === 'deleted' ? (
+                      <div className="w-full px-4 py-2.5 bg-red-500/20 border border-red-500/30 text-red-400 font-semibold rounded-xl flex items-center justify-center gap-2 text-sm">
+                        <X className="w-4 h-4" />
+                        Course Deleted
+                      </div>
+                    ) : course.status === 'expired' ? (
+                      <div className="w-full px-4 py-2.5 bg-orange-500/20 border border-orange-500/30 text-orange-400 font-semibold rounded-xl flex items-center justify-center gap-2 text-sm">
+                        <Clock className="w-4 h-4" />
+                        Course Expired
+                      </div>
+                    ) : (
+                      <button 
+                        onClick={() => navigate(`/student/course/${course._id}`)}
+                        className="w-full px-4 py-2.5 bg-gradient-to-r from-cyan-500 to-purple-500 text-white font-semibold rounded-xl hover:from-cyan-600 hover:to-purple-600 transition-all duration-300 flex items-center justify-center gap-2 text-sm group-hover:shadow-lg group-hover:shadow-cyan-500/25"
+                      >
+                        <Play className="w-4 h-4" />
+                        Continue Learning
+                      </button>
+                    )}
                   </div>
                 </motion.div>
               ))}

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { BookOpen, Clock, Play, Award, Search, Filter, BarChart3, Calendar, CheckCircle, Star } from 'lucide-react';
+import { BookOpen, Clock, Play, Award, Search, Filter, BarChart3, Calendar, CheckCircle, Star, X } from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
 import progressService from '../services/progressService';
 
@@ -111,7 +111,7 @@ function MyCourses() {
               <h1 className="text-2xl lg:text-4xl font-bold bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent mb-2">
                 My Learning Hub
               </h1>
-              <p className="text-gray-300 text-sm lg:text-lg">Track progress across {courses.length} enrolled courses</p>
+              <p className="text-gray-300 text-sm lg:text-lg">Track progress across {courses.filter(c => c.enrollmentDetails?.status !== 'deleted' && c.status !== 'deleted').length} active courses</p>
             </div>
             <div className="flex items-center gap-4 mt-4 lg:mt-0">
               <div className="bg-gradient-to-r from-green-500/20 to-emerald-500/20 px-4 py-2 rounded-full border border-green-500/30">
@@ -163,13 +163,22 @@ function MyCourses() {
         </motion.div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredCourses.map((course, index) => (
+          {filteredCourses.map((course, index) => {
+            const isDeleted = course.enrollmentDetails?.status === 'deleted' || course.status === 'deleted';
+            const isExpired = course.status === 'expired';
+            const isUnavailable = isDeleted || isExpired;
+            
+            return (
             <motion.div
               key={course._id}
               initial={{ opacity: 0, y: 50 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: index * 0.1 }}
-              className="group bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-xl rounded-3xl overflow-hidden border border-white/20 hover:border-cyan-500/50 hover:shadow-2xl hover:shadow-cyan-500/20 transition-all duration-300 hover:-translate-y-2"
+              className={`group bg-gradient-to-br from-white/10 to-white/5 backdrop-blur-xl rounded-3xl overflow-hidden border transition-all duration-300 ${
+                isUnavailable 
+                  ? 'border-red-500/30 opacity-75' 
+                  : 'border-white/20 hover:border-cyan-500/50 hover:shadow-2xl hover:shadow-cyan-500/20 hover:-translate-y-2'
+              }`}
             >
               <div className="relative h-48 overflow-hidden">
                 {course.thumbnail ? (
@@ -187,15 +196,27 @@ function MyCourses() {
                 
                 {/* Status Badge */}
                 <div className="absolute top-4 left-4">
-                  <div className="bg-gradient-to-r from-green-500 to-emerald-500 text-white px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1">
-                    <CheckCircle className="w-3 h-3" />
-                    {course.enrollmentDetails?.status === 'purchased' ? 'OWNED' : 'ENROLLED'}
-                  </div>
+                  {isDeleted ? (
+                    <div className="bg-gradient-to-r from-red-500 to-red-600 text-white px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1">
+                      <X className="w-3 h-3" />
+                      DELETED
+                    </div>
+                  ) : isExpired ? (
+                    <div className="bg-gradient-to-r from-orange-500 to-orange-600 text-white px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1">
+                      <Clock className="w-3 h-3" />
+                      EXPIRED
+                    </div>
+                  ) : (
+                    <div className="bg-gradient-to-r from-green-500 to-emerald-500 text-white px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1">
+                      <CheckCircle className="w-3 h-3" />
+                      {course.enrollmentDetails?.status === 'purchased' ? 'OWNED' : 'ENROLLED'}
+                    </div>
+                  )}
                 </div>
                 
                 {/* Progress Badge */}
                 <div className="absolute top-4 right-4 bg-black/50 backdrop-blur-sm text-white px-3 py-1 rounded-full text-xs font-medium">
-                  {getChapterCount(course.subjects)} chapters
+                  {isUnavailable ? 'Unavailable' : `${getChapterCount(course.subjects)} chapters`}
                 </div>
                 
                 {/* Enrollment Date */}
@@ -260,16 +281,29 @@ function MyCourses() {
                 </div>
                 
                 {/* Action Button */}
-                <button 
-                  onClick={() => navigate(`/student/course/${course._id}`)}
-                  className="w-full px-6 py-3 bg-gradient-to-r from-cyan-500 to-purple-500 text-white font-semibold rounded-xl hover:from-cyan-600 hover:to-purple-600 transition-all duration-300 flex items-center justify-center gap-2 group-hover:shadow-lg group-hover:shadow-cyan-500/25"
-                >
-                  <Play className="w-4 h-4" />
-                  Continue Learning
-                </button>
+                {isDeleted ? (
+                  <div className="w-full px-6 py-3 bg-red-500/20 border border-red-500/30 text-red-400 font-semibold rounded-xl flex items-center justify-center gap-2">
+                    <X className="w-4 h-4" />
+                    Course Deleted
+                  </div>
+                ) : isExpired ? (
+                  <div className="w-full px-6 py-3 bg-orange-500/20 border border-orange-500/30 text-orange-400 font-semibold rounded-xl flex items-center justify-center gap-2">
+                    <Clock className="w-4 h-4" />
+                    Course Expired
+                  </div>
+                ) : (
+                  <button 
+                    onClick={() => navigate(`/student/course/${course._id}`)}
+                    className="w-full px-6 py-3 bg-gradient-to-r from-cyan-500 to-purple-500 text-white font-semibold rounded-xl hover:from-cyan-600 hover:to-purple-600 transition-all duration-300 flex items-center justify-center gap-2 group-hover:shadow-lg group-hover:shadow-cyan-500/25"
+                  >
+                    <Play className="w-4 h-4" />
+                    Continue Learning
+                  </button>
+                )}
               </div>
             </motion.div>
-          ))}
+            );
+          })}
         </div>
 
         {filteredCourses.length === 0 && !loading && (
@@ -310,37 +344,42 @@ function MyCourses() {
         )}
         
         {/* Course Statistics */}
-        {courses.length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: 50 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.6 }}
-            className="mt-8 bg-white/5 backdrop-blur-xl rounded-2xl p-6 border border-white/10"
-          >
-            <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
-              <BarChart3 className="w-5 h-5 text-cyan-400" />
-              Learning Statistics
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="text-center">
-                <div className="text-2xl font-bold text-cyan-400">{courses.length}</div>
-                <div className="text-sm text-gray-400">Total Enrolled</div>
-              </div>
-              <div className="text-center">
-                <div className="text-2xl font-bold text-green-400">
-                  {courses.reduce((total, course) => total + getChapterCount(course.subjects), 0)}
+        {courses.length > 0 && (() => {
+          const activeCourses = courses.filter(course => 
+            course.enrollmentDetails?.status !== 'deleted' && course.status !== 'deleted'
+          );
+          return (
+            <motion.div
+              initial={{ opacity: 0, y: 50 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.6 }}
+              className="mt-8 bg-white/5 backdrop-blur-xl rounded-2xl p-6 border border-white/10"
+            >
+              <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
+                <BarChart3 className="w-5 h-5 text-cyan-400" />
+                Learning Statistics
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="text-center">
+                  <div className="text-2xl font-bold text-cyan-400">{activeCourses.length}</div>
+                  <div className="text-sm text-gray-400">Active Courses</div>
                 </div>
-                <div className="text-sm text-gray-400">Total Chapters</div>
-              </div>
-              <div className="text-center">
-                <div className="text-2xl font-bold text-purple-400">
-                  {courses.reduce((total, course) => total + getQuestionCount(course.subjects), 0)}
+                <div className="text-center">
+                  <div className="text-2xl font-bold text-green-400">
+                    {activeCourses.reduce((total, course) => total + getChapterCount(course.subjects), 0)}
+                  </div>
+                  <div className="text-sm text-gray-400">Available Chapters</div>
                 </div>
-                <div className="text-sm text-gray-400">Total Questions</div>
+                <div className="text-center">
+                  <div className="text-2xl font-bold text-purple-400">
+                    {activeCourses.reduce((total, course) => total + getQuestionCount(course.subjects), 0)}
+                  </div>
+                  <div className="text-sm text-gray-400">Available Questions</div>
+                </div>
               </div>
-            </div>
-          </motion.div>
-        )}
+            </motion.div>
+          );
+        })()}
       </div>
     </div>
   );

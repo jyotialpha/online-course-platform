@@ -246,10 +246,13 @@ router.get('/analytics', authenticateToken, async (req, res) => {
       test => test.completedAt >= dateFilter
     );
 
-    // Calculate analytics
-    const totalCourses = user.enrolledCourses.length;
-    const completedCourses = user.enrolledCourses.filter(
-      course => course.courseId && course.progress && course.progress.overallProgress === 100
+    // Calculate analytics (exclude deleted courses from active counts)
+    const activeCourses = user.enrolledCourses.filter(
+      course => course.courseId && !course.courseId.isDeleted
+    );
+    const totalCourses = activeCourses.length;
+    const completedCourses = activeCourses.filter(
+      course => course.progress && course.progress.overallProgress === 100
     ).length;
 
     const totalTestsTaken = filteredTests.length;
@@ -271,8 +274,20 @@ router.get('/analytics', authenticateToken, async (req, res) => {
 
     // Performance by course (filtered by time range)
     const coursePerformance = user.enrolledCourses
-      .filter(enrollment => enrollment.courseId && enrollment.courseId._id) // Filter out null courses
       .map(enrollment => {
+        // Handle deleted courses
+        if (!enrollment.courseId || !enrollment.courseId._id) {
+          return {
+            courseId: 'deleted',
+            courseName: 'Course Deleted',
+            courseStatus: 'deleted',
+            progress: enrollment.progress?.overallProgress || 0,
+            testsCompleted: 0,
+            averageScore: 0,
+            timeSpent: enrollment.progress?.timeSpent || 0
+          };
+        }
+        
         const courseTests = filteredTests.filter(
           test => test.courseId.toString() === enrollment.courseId._id.toString()
         );
@@ -281,9 +296,18 @@ router.get('/analytics', authenticateToken, async (req, res) => {
           ? Math.round(courseTests.reduce((sum, test) => sum + test.score, 0) / courseTests.length)
           : 0;
 
+        // Determine course status
+        let courseStatus = 'active';
+        if (enrollment.courseId.isDeleted) {
+          courseStatus = 'deleted';
+        } else if (enrollment.courseId.expiresAt && enrollment.courseId.expiresAt <= new Date()) {
+          courseStatus = 'expired';
+        }
+
         return {
           courseId: enrollment.courseId._id,
           courseName: enrollment.courseId.title,
+          courseStatus,
           progress: Math.min(100, enrollment.progress?.overallProgress || 0),
           testsCompleted: courseTests.length,
           averageScore: avgScore,
