@@ -1,6 +1,15 @@
-import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { FileText, Download, Calendar, CreditCard, Receipt, Search, Filter, ChevronLeft, ChevronRight } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import {
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  CreditCard,
+  Download,
+  FileText,
+  Receipt,
+  Search,
+  X,
+} from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
 
 const MyInvoices = () => {
@@ -18,14 +27,15 @@ const MyInvoices = () => {
     try {
       setLoading(true);
       const token = localStorage.getItem('token');
-      const response = await fetch(`${API_BASE_URL}/api/payment/my-invoices?page=${currentPage}&limit=10`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const response = await fetch(
+        `${API_BASE_URL}/api/payment/my-invoices?page=${currentPage}&limit=10`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
 
       if (response.ok) {
         const data = await response.json();
-        setInvoices(data.data.invoices);
-        setPagination(data.data.pagination);
+        setInvoices(data.data.invoices || []);
+        setPagination(data.data.pagination || {});
       }
     } catch (error) {
       console.error('Error fetching invoices:', error);
@@ -38,7 +48,7 @@ const MyInvoices = () => {
     try {
       const token = localStorage.getItem('token');
       const response = await fetch(`${API_BASE_URL}/api/payment/receipt/${paymentId}`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
       });
 
       if (response.ok) {
@@ -57,195 +67,176 @@ const MyInvoices = () => {
     }
   };
 
-  const filteredInvoices = invoices.filter(invoice =>
-    invoice.courseTitle.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    invoice.invoiceNumber.toLowerCase().includes(searchTerm.toLowerCase())
+  const filteredInvoices = invoices.filter(
+    (invoice) =>
+      invoice.courseTitle?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      invoice.invoiceNumber?.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-900 flex items-center justify-center">
-        <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-cyan-400"></div>
+      <div className="min-h-[calc(100vh-56px)] lg:min-h-screen bg-slate-50 flex flex-col items-center justify-center gap-3">
+        <div className="w-10 h-10 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" />
+        <p className="text-sm font-medium text-slate-500">Loading your invoices...</p>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gray-900 pt-20 lg:pt-6 p-4 lg:p-6">
-      <div className="max-w-7xl mx-auto">
+    <div className="min-h-[calc(100vh-56px)] lg:min-h-screen bg-slate-50 text-slate-900 p-4 sm:p-6 lg:p-8">
+      <div className="max-w-5xl mx-auto space-y-6">
         {/* Header */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="mb-8"
-        >
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-10 h-10 lg:w-12 lg:h-12 bg-gradient-to-r from-cyan-400 to-purple-500 rounded-2xl flex items-center justify-center">
-              <Receipt className="w-5 h-5 lg:w-6 lg:h-6 text-white" />
-            </div>
-            <div>
-              <h1 className="text-2xl lg:text-4xl font-bold bg-gradient-to-r from-cyan-400 to-purple-400 bg-clip-text text-transparent">
-                My Invoices
-              </h1>
-              <p className="text-gray-300 text-sm lg:text-lg">Download and manage your course invoices</p>
-            </div>
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center flex-shrink-0">
+            <Receipt className="w-5 h-5" />
           </div>
-        </motion.div>
-
-        {/* Search and Filter */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-          className="mb-6"
-        >
-          <div className="bg-white/5 backdrop-blur-xl rounded-2xl p-4 border border-white/10">
-            <div className="flex flex-col sm:flex-row gap-4">
-              <div className="relative flex-1">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
-                <input
-                  type="text"
-                  placeholder="Search by course name or invoice number..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-10 pr-4 py-3 bg-white/10 border border-white/20 rounded-xl text-white placeholder-gray-400 focus:outline-none focus:border-cyan-500 transition-colors"
-                />
-              </div>
-            </div>
+          <div>
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+              My Invoices
+            </h1>
+            <p className="text-sm text-slate-500">Download receipts for your purchased courses.</p>
           </div>
-        </motion.div>
+        </div>
 
-        {/* Invoices List */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.2 }}
-        >
-          {filteredInvoices.length === 0 ? (
-            <div className="bg-white/5 backdrop-blur-xl rounded-2xl p-8 border border-white/10 text-center">
-              <FileText className="w-16 h-16 text-gray-400 mx-auto mb-4" />
-              <h3 className="text-xl font-semibold text-white mb-2">No Invoices Found</h3>
-              <p className="text-gray-400">You haven't purchased any courses yet.</p>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {filteredInvoices.map((invoice, index) => (
-                <motion.div
-                  key={invoice._id}
-                  initial={{ opacity: 0, x: -20 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ delay: 0.3 + index * 0.1 }}
-                  className="bg-white/5 backdrop-blur-xl rounded-2xl p-6 border border-white/10 hover:border-cyan-500/50 transition-all duration-300"
-                >
-                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    <div className="flex-1">
-                      <div className="flex items-start gap-4">
-                        <div className="w-12 h-12 bg-gradient-to-r from-cyan-500 to-purple-500 rounded-xl flex items-center justify-center flex-shrink-0">
-                          <FileText className="w-6 h-6 text-white" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <h3 className="text-lg font-semibold text-white mb-1 truncate">
-                            {invoice.courseTitle}
-                          </h3>
-                          <p className="text-sm text-gray-400 mb-2">
-                            Invoice: {invoice.invoiceNumber}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-4 text-sm text-gray-300">
-                            <div className="flex items-center gap-1">
-                              <Calendar className="w-4 h-4" />
-                              <span>{new Date(invoice.paymentDate).toLocaleDateString()}</span>
-                            </div>
-                            <div className="flex items-center gap-1">
-                              <CreditCard className="w-4 h-4" />
-                              <span>₹{invoice.totalAmount}</span>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
+        {/* Search */}
+        {invoices.length > 0 && (
+          <div className="relative max-w-md">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Search by course or invoice number..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full min-h-[46px] pl-10 pr-10 py-2.5 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 shadow-sm focus:outline-none focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500 transition"
+            />
+            {searchTerm && (
+              <button
+                type="button"
+                onClick={() => setSearchTerm('')}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* List */}
+        {filteredInvoices.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-dashed border-slate-300 py-14 px-6 text-center">
+            <FileText className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+            <h3 className="font-display text-base font-bold text-slate-900">No invoices found</h3>
+            <p className="text-sm text-slate-500 mt-1">
+              {searchTerm
+                ? 'Try a different search keyword.'
+                : 'Invoices for purchased courses will appear here.'}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3 sm:space-y-4">
+            {filteredInvoices.map((invoice) => (
+              <div
+                key={invoice._id}
+                className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 sm:p-5 hover:border-indigo-200 transition"
+              >
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                    <div className="w-10 h-10 rounded-xl bg-slate-100 text-indigo-600 flex items-center justify-center flex-shrink-0">
+                      <FileText className="w-5 h-5" />
                     </div>
-
-                    <div className="flex flex-col sm:flex-row gap-3">
-                      <div className="bg-white/10 rounded-xl p-4 min-w-[200px]">
-                        <div className="text-xs text-gray-400 mb-2">Fee Breakdown</div>
-                        <div className="space-y-1 text-sm">
-                          <div className="flex justify-between text-gray-300">
-                            <span>Registration Fee:</span>
-                            <span>₹{invoice.registrationFee}</span>
-                          </div>
-                          <div className="flex justify-between text-gray-300">
-                            <span>Course Fee:</span>
-                            <span>₹{invoice.courseFee}</span>
-                          </div>
-                          <div className="flex justify-between font-semibold text-white border-t border-white/20 pt-1">
-                            <span>Total:</span>
-                            <span>₹{invoice.totalAmount}</span>
-                          </div>
-                        </div>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-display text-base font-bold text-slate-900 break-words">
+                        {invoice.courseTitle}
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5 break-all">
+                        Invoice: {invoice.invoiceNumber}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-slate-600">
+                        <span className="inline-flex items-center gap-1">
+                          <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                          {new Date(invoice.paymentDate).toLocaleDateString()}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-semibold text-slate-900 tabular-nums">
+                          <CreditCard className="w-3.5 h-3.5 text-emerald-500" />
+                          ₹{invoice.totalAmount}
+                        </span>
                       </div>
-
-                      <button
-                        onClick={() => downloadInvoice(invoice._id, invoice.invoiceNumber)}
-                        className="px-6 py-3 bg-gradient-to-r from-cyan-500 to-purple-500 text-white font-semibold rounded-xl hover:from-cyan-600 hover:to-purple-600 transition-all duration-300 flex items-center justify-center gap-2 hover:shadow-lg hover:shadow-cyan-500/25"
-                      >
-                        <Download className="w-4 h-4" />
-                        Download PDF
-                      </button>
                     </div>
                   </div>
-                </motion.div>
-              ))}
-            </div>
-          )}
-        </motion.div>
+
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full lg:w-auto">
+                    <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-3 w-full sm:min-w-[210px] text-xs space-y-1">
+                      <div className="flex justify-between text-slate-500">
+                        <span>Registration Fee</span>
+                        <span className="tabular-nums">₹{invoice.registrationFee}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-500">
+                        <span>Course Fee</span>
+                        <span className="tabular-nums">₹{invoice.courseFee}</span>
+                      </div>
+                      <div className="flex justify-between font-bold text-slate-900 border-t border-slate-200 pt-1">
+                        <span>Total Paid</span>
+                        <span className="tabular-nums">₹{invoice.totalAmount}</span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => downloadInvoice(invoice._id, invoice.invoiceNumber)}
+                      className="min-h-[46px] px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap transition"
+                    >
+                      <Download className="w-4 h-4" />
+                      Download PDF
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Pagination */}
         {pagination.totalPages > 1 && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.4 }}
-            className="mt-8 flex justify-center"
-          >
-            <div className="bg-white/5 backdrop-blur-xl rounded-2xl p-4 border border-white/10">
-              <div className="flex items-center gap-2">
+          <div className="flex flex-col items-center gap-2 pt-2">
+            <div className="inline-flex flex-wrap items-center justify-center gap-1.5 bg-white border border-slate-200 rounded-xl p-2 shadow-sm">
+              <button
+                type="button"
+                onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+                disabled={currentPage === 1}
+                aria-label="Previous page"
+                className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              {Array.from({ length: pagination.totalPages }, (_, i) => i + 1).map((page) => (
                 <button
-                  onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))}
-                  disabled={currentPage === 1}
-                  className="p-2 rounded-lg bg-white/10 text-white disabled:opacity-50 disabled:cursor-not-allowed hover:bg-white/20 transition-colors"
+                  key={page}
+                  type="button"
+                  onClick={() => setCurrentPage(page)}
+                  className={`min-w-[36px] h-9 px-2.5 rounded-lg text-sm font-semibold transition ${
+                    currentPage === page
+                      ? 'bg-indigo-600 text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
                 >
-                  <ChevronLeft className="w-5 h-5" />
+                  {page}
                 </button>
-                
-                <div className="flex items-center gap-1">
-                  {Array.from({ length: pagination.totalPages }, (_, i) => i + 1).map(page => (
-                    <button
-                      key={page}
-                      onClick={() => setCurrentPage(page)}
-                      className={`px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-                        currentPage === page
-                          ? 'bg-gradient-to-r from-cyan-500 to-purple-500 text-white'
-                          : 'bg-white/10 text-gray-300 hover:bg-white/20'
-                      }`}
-                    >
-                      {page}
-                    </button>
-                  ))}
-                </div>
-
-                <button
-                  onClick={() => setCurrentPage(prev => Math.min(prev + 1, pagination.totalPages))}
-                  disabled={currentPage === pagination.totalPages}
-                  className="p-2 rounded-lg bg-white/10 text-white disabled:opacity-50 disabled:cursor-not-allowed hover:bg-white/20 transition-colors"
-                >
-                  <ChevronRight className="w-5 h-5" />
-                </button>
-              </div>
-              
-              <div className="text-center text-sm text-gray-400 mt-2">
-                Page {currentPage} of {pagination.totalPages} • {pagination.totalInvoices} total invoices
-              </div>
+              ))}
+              <button
+                type="button"
+                onClick={() => setCurrentPage((prev) => Math.min(prev + 1, pagination.totalPages))}
+                disabled={currentPage === pagination.totalPages}
+                aria-label="Next page"
+                className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
             </div>
-          </motion.div>
+            <p className="text-xs text-slate-500">
+              Page {currentPage} of {pagination.totalPages} &middot; {pagination.totalInvoices} total invoices
+            </p>
+          </div>
         )}
       </div>
     </div>

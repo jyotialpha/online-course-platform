@@ -12,6 +12,7 @@ const ChapterSchema = new mongoose.Schema({
   title: { type: String, required: true },
   description: { type: String, required: true },
   pdf: { type: String }, // store file path or URL, can be null
+  testDuration: { type: Number, default: 30, min: 1, max: 600 }, // Total mock test duration in minutes for the entire test
   questions: [QuestionSchema]
 });
 

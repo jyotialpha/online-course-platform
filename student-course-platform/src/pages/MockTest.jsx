@@ -1,77 +1,134 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Clock, ArrowLeft, ArrowRight, CheckCircle, XCircle, RotateCcw } from 'lucide-react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Award,
+  CheckCircle2,
+  Clock,
+  FileBadge,
+  HelpCircle,
+  Loader2,
+  RotateCcw,
+  TrendingUp,
+  Trophy,
+  Users,
+  XCircle,
+} from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
 import progressService from '../services/progressService';
+import CertificateModal from '../components/student/CertificateModal';
 import Swal from 'sweetalert2';
 
 function MockTest() {
   const { courseId, subjectIndex, chapterIndex } = useParams();
   const navigate = useNavigate();
+
   const [chapter, setChapter] = useState(null);
   const [currentQuestion, setCurrentQuestion] = useState(0);
   const [answers, setAnswers] = useState({});
   const [showResults, setShowResults] = useState(false);
   const [timeLeft, setTimeLeft] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
   const [testStarted, setTestStarted] = useState(false);
   const [testStartTime, setTestStartTime] = useState(null);
+  const [gradedResult, setGradedResult] = useState(null);
+  const [reviewMap, setReviewMap] = useState({});
+  const [ranking, setRanking] = useState(null);
+  const [improvement, setImprovement] = useState(null);
+  const [certificateModal, setCertificateModal] = useState({
+    isOpen: false,
+    data: null,
+    loading: false,
+  });
+
+  const answersRef = useRef({});
+  const submittingRef = useRef(false);
+  const endTimeRef = useRef(null);
+
+  useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
 
   useEffect(() => {
     fetchChapter();
   }, [courseId, subjectIndex, chapterIndex]);
 
+  // Whole-test wall-clock countdown (accurate even if student switches tabs or locks phone)
   useEffect(() => {
-    let timer;
-    if (testStarted && timeLeft > 0 && !showResults) {
-      timer = setInterval(() => {
-        setTimeLeft(prev => {
-          if (prev <= 1) {
-            handleSubmitTest();
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-    }
+    if (!testStarted || showResults || !endTimeRef.current) return;
+    const syncRemaining = () => {
+      const remaining = Math.max(0, Math.ceil((endTimeRef.current - Date.now()) / 1000));
+      setTimeLeft(remaining);
+      return remaining;
+    };
+    syncRemaining();
+    const timer = setInterval(() => {
+      if (syncRemaining() <= 0) {
+        clearInterval(timer);
+      }
+    }, 500);
     return () => clearInterval(timer);
-  }, [testStarted, timeLeft, showResults]);
+  }, [testStarted, showResults]);
+
+  // Auto-submit when whole-test timer hits zero
+  useEffect(() => {
+    if (testStarted && !showResults && timeLeft === 0 && endTimeRef.current && (chapter?.questions?.length || 0) > 0) {
+      handleSubmitTest();
+    }
+  }, [timeLeft, testStarted, showResults]);
+
+  const getTestDurationSeconds = (ch) => {
+    const minutes = Number(ch?.testDuration) > 0 ? Math.round(Number(ch.testDuration)) : 30;
+    return minutes * 60;
+  };
 
   const fetchChapter = async () => {
     try {
       const token = localStorage.getItem('token');
-      
+
       if (subjectIndex !== undefined) {
-        // New structure: subjects/chapters
         const response = await fetch(`${API_BASE_URL}/api/protected/student/course/${courseId}`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: { Authorization: `Bearer ${token}` },
         });
-        
         if (response.ok) {
           const data = await response.json();
           const course = data.data.course;
-          const chapter = course.subjects?.[parseInt(subjectIndex)]?.chapters?.[parseInt(chapterIndex)];
-          
-          if (chapter) {
+          const found =
+            course.subjects?.[parseInt(subjectIndex, 10)]?.chapters?.[parseInt(chapterIndex, 10)];
+          if (found) {
             setChapter({
-              ...chapter,
+              ...found,
               courseTitle: course.title,
-              subjectTitle: course.subjects[parseInt(subjectIndex)].title
+              subjectTitle: course.subjects[parseInt(subjectIndex, 10)].title,
             });
-            setTimeLeft(chapter.questions.length * 120);
+            setTimeLeft(getTestDurationSeconds(found));
+            if (found._id) {
+              progressService
+                .getChapterRanking(courseId, found._id)
+                .then((res) => setRanking(res?.data?.ranking || null))
+                .catch(() => {});
+            }
           }
         }
       } else {
-        // Legacy structure: direct chapters (backward compatibility)
-        const response = await fetch(`${API_BASE_URL}/api/protected/student/course/${courseId}/chapter/${chapterIndex}`, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
-        
+        const response = await fetch(
+          `${API_BASE_URL}/api/protected/student/course/${courseId}/chapter/${chapterIndex}`,
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
         if (response.ok) {
           const data = await response.json();
-          setChapter(data.data.chapter);
-          setTimeLeft(data.data.chapter.questions.length * 120);
+          const found = data.data.chapter;
+          setChapter(found);
+          setTimeLeft(getTestDurationSeconds(found));
+          if (found?._id) {
+            progressService
+              .getChapterRanking(courseId, found._id)
+              .then((res) => setRanking(res?.data?.ranking || null))
+              .catch(() => {});
+          }
         }
       }
     } catch (error) {
@@ -82,94 +139,137 @@ function MockTest() {
   };
 
   const startTest = () => {
-    setTestStarted(true);
+    if (!chapter?.questions?.length) return;
+    const durationSecs = getTestDurationSeconds(chapter);
+    endTimeRef.current = Date.now() + durationSecs * 1000;
+    setTimeLeft(durationSecs);
     setTestStartTime(Date.now());
+    setTestStarted(true);
   };
 
   const handleAnswerSelect = (questionIndex, optionIndex) => {
-    setAnswers(prev => ({
+    setAnswers((prev) => ({
       ...prev,
-      [questionIndex]: optionIndex
+      [questionIndex]: optionIndex,
     }));
   };
 
   const handleSubmitTest = async () => {
-    const results = calculateResults();
+    if (submittingRef.current || !chapter?.questions?.length) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+
+    const latestAnswers = answersRef.current;
+    const totalQuestions = chapter.questions.length;
     const timeSpentSeconds = testStartTime ? Math.round((Date.now() - testStartTime) / 1000) : 0;
-    
-    // Prepare test result data
-    const testResultData = {
-      courseId,
-      chapterId: chapter._id,
-      score: results.percentage,
-      totalQuestions: results.total,
-      correctAnswers: results.score,
-      timeSpent: timeSpentSeconds,
-      answers: chapter.questions.map((question, index) => ({
-        questionId: question._id || index.toString(),
-        selectedAnswer: answers[index] !== undefined ? question.options[answers[index]] : '',
-        isCorrect: answers[index] === question.correctAnswer,
-        timeSpent: Math.round(timeSpentSeconds / results.total) // Average time per question
-      }))
-    };
+
+    const submissionAnswers = chapter.questions.map((question, index) => ({
+      questionId: question._id || index.toString(),
+      selectedOptionIndex: latestAnswers[index] !== undefined ? latestAnswers[index] : -1,
+    }));
 
     try {
-      await progressService.saveTestResult(testResultData);
-      
-      // Mark chapter as completed after test
-      console.log('Updating chapter progress:', { courseId, chapterId: chapter._id, timeSpent: timeSpentSeconds / 60 });
-      await progressService.updateChapterProgress(courseId, chapter._id, timeSpentSeconds / 60);
-      
-      // Show success message
-      const passed = results.percentage >= 60;
-      Swal.fire({
-        title: passed ? 'Test Completed!' : 'Test Completed',
-        text: `You scored ${results.score}/${results.total} (${results.percentage}%)`,
-        icon: passed ? 'success' : 'info',
-        confirmButtonText: 'View Results',
-        background: '#1f2937',
-        color: '#ffffff',
-        confirmButtonColor: passed ? '#10b981' : '#6366f1'
+      const response = await progressService.saveTestResult({
+        courseId,
+        chapterId: chapter._id,
+        timeSpent: timeSpentSeconds,
+        answers: submissionAnswers,
       });
+
+      const serverResult = response?.data?.testResult;
+      const serverReview = response?.data?.review || [];
+      const nextMap = {};
+      serverReview.forEach((item) => {
+        nextMap[item.questionId] = item;
+      });
+      setReviewMap(nextMap);
+
+      const finalCorrect = serverResult?.correctAnswers ?? 0;
+      const finalTotal = serverResult?.totalQuestions ?? totalQuestions;
+      const finalScore =
+        serverResult?.score ?? (finalTotal > 0 ? Math.round((finalCorrect / finalTotal) * 100) : 0);
+
+      setGradedResult({
+        score: finalCorrect,
+        total: finalTotal,
+        percentage: finalScore,
+        attemptNumber: serverResult?.attemptNumber || (ranking?.attemptsCount || 0) + 1,
+      });
+
+      const serverRanking = response?.data?.ranking || null;
+      const serverImprovement = response?.data?.improvement || null;
+      setRanking(serverRanking);
+      setImprovement(serverImprovement);
+
+      await progressService
+        .updateChapterProgress(courseId, chapter._id, timeSpentSeconds / 60)
+        .catch(() => {});
+
+      const passed = finalScore >= 60;
+      const rankLine = serverRanking?.rank
+        ? ` | Class Rank: #${serverRanking.rank} of ${serverRanking.totalParticipants}`
+        : '';
+      Swal.fire({
+        title: serverImprovement?.rankImproved
+          ? 'Rank Improved!'
+          : passed
+          ? 'Great job!'
+          : 'Test Submitted',
+        text: `Attempt #${serverResult?.attemptNumber || 1}: ${finalCorrect}/${finalTotal} (${finalScore}%)${rankLine}`,
+        icon: passed || serverImprovement?.rankImproved ? 'success' : 'info',
+        confirmButtonText: 'View Rank & Review',
+        confirmButtonColor: passed ? '#10b981' : '#4f46e5',
+      });
+
+      setShowResults(true);
+      setTestStarted(false);
     } catch (error) {
       console.error('Failed to save test result:', error);
       Swal.fire({
-        title: 'Warning',
-        text: 'Test completed but results could not be saved. Please check your connection.',
-        icon: 'warning',
-        background: '#1f2937',
-        color: '#ffffff',
-        confirmButtonColor: '#f59e0b'
+        title: 'Submission Failed',
+        text: error.message || 'Could not submit your test. Please check your connection and try again.',
+        icon: 'error',
+        confirmButtonText: 'OK',
+        confirmButtonColor: '#ef4444',
       });
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
-    
-    setShowResults(true);
-    setTestStarted(false);
   };
 
-  const calculateResults = () => {
-    if (!chapter?.questions) return { score: 0, total: 0, percentage: 0 };
-    
-    let correct = 0;
-    chapter.questions.forEach((question, index) => {
-      if (answers[index] === question.correctAnswer) {
-        correct++;
-      }
-    });
-    
-    return {
-      score: correct,
-      total: chapter.questions.length,
-      percentage: Math.round((correct / chapter.questions.length) * 100)
-    };
+  const handleOpenCertificate = async () => {
+    if (!chapter?._id) return;
+    setCertificateModal((prev) => ({ ...prev, loading: true }));
+    try {
+      const res = await progressService.getCertificateData(courseId, chapter._id);
+      setCertificateModal({
+        isOpen: true,
+        data: res?.data?.certificate || null,
+        loading: false,
+      });
+    } catch (err) {
+      setCertificateModal({ isOpen: false, data: null, loading: false });
+      Swal.fire({
+        title: 'Certificate Unavailable',
+        text: err.message || 'Complete at least one attempt to generate your certificate.',
+        icon: 'warning',
+        confirmButtonColor: '#4f46e5',
+      });
+    }
   };
 
   const resetTest = () => {
     setAnswers({});
+    answersRef.current = {};
+    setGradedResult(null);
+    setReviewMap({});
+    setImprovement(null);
     setCurrentQuestion(0);
     setShowResults(false);
     setTestStarted(false);
-    setTimeLeft(chapter.questions.length * 120);
+    endTimeRef.current = null;
+    setTimeLeft(getTestDurationSeconds(chapter));
   };
 
   const formatTime = (seconds) => {
@@ -180,288 +280,626 @@ function MockTest() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-900 flex items-center justify-center">
-        <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-cyan-400"></div>
+      <div className="min-h-[calc(100vh-56px)] lg:min-h-screen bg-slate-50 flex flex-col items-center justify-center gap-3">
+        <div className="w-10 h-10 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" />
+        <p className="text-sm font-medium text-slate-500">Preparing your test...</p>
       </div>
     );
   }
 
+  const questions = chapter?.questions || [];
+  const totalQuestions = questions.length;
+  const answeredCount = Object.keys(answers).length;
+
+  if (!chapter || totalQuestions === 0) {
+    return (
+      <div className="min-h-[calc(100vh-56px)] lg:min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 max-w-md w-full text-center">
+          <div className="w-14 h-14 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mx-auto mb-4">
+            <HelpCircle className="w-7 h-7" />
+          </div>
+          <h2 className="font-display text-xl font-bold text-slate-900 mb-2">
+            No questions available
+          </h2>
+          <p className="text-sm text-slate-500 mb-6">
+            This chapter doesn&apos;t have any mock test questions yet.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate(`/student/course/${courseId}`)}
+            className="w-full min-h-[46px] px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition"
+          >
+            Back to Course
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  /* ==================== START SCREEN ==================== */
   if (!testStarted && !showResults) {
     return (
-      <div className="min-h-screen bg-gray-900 flex items-center justify-center">
+      <div className="min-h-[calc(100vh-56px)] lg:min-h-screen bg-slate-50 flex items-center justify-center p-4">
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
-          className="bg-white/5 backdrop-blur-xl rounded-3xl p-8 border border-white/10 max-w-md w-full mx-4"
+          className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 max-w-md w-full"
         >
-          <div className="text-center">
-            <div className="w-16 h-16 bg-gradient-to-r from-purple-500 to-pink-500 rounded-full flex items-center justify-center mx-auto mb-6">
-              <CheckCircle className="w-8 h-8 text-white" />
+          <div className="text-center mb-6">
+            <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto mb-4">
+              <HelpCircle className="w-7 h-7" />
             </div>
-            <h2 className="text-2xl font-bold text-white mb-4">
-              {chapter?.subjectTitle ? `${chapter.subjectTitle} - ${chapter.title}` : `Chapter ${parseInt(chapterIndex) + 1} - ${chapter?.title}`}
-            </h2>
-            <p className="text-gray-300 mb-6">Mock Test</p>
-            
-            <div className="space-y-4 mb-8">
-              <div className="flex justify-between text-sm">
-                <span className="text-gray-400">Questions:</span>
-                <span className="text-white">{chapter?.questions?.length || 0}</span>
-              </div>
-              <div className="flex justify-between text-sm">
-                <span className="text-gray-400">Time Limit:</span>
-                <span className="text-white">{formatTime(timeLeft)}</span>
-              </div>
-              <div className="flex justify-between text-sm">
-                <span className="text-gray-400">Passing Score:</span>
-                <span className="text-white">60%</span>
-              </div>
+            {chapter.subjectTitle && (
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-xs font-semibold mb-2">
+                {chapter.subjectTitle}
+              </span>
+            )}
+            <h1 className="font-display text-2xl font-extrabold text-slate-900">
+              {chapter.title}
+            </h1>
+            <p className="text-sm text-slate-500 mt-1">{chapter.courseTitle || 'Chapter Mock Test'}</p>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2.5 mb-6">
+            <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-3 text-center">
+              <p className="font-display text-lg font-extrabold text-slate-900 tabular-nums">
+                {totalQuestions}
+              </p>
+              <p className="text-[11px] font-medium text-slate-500">Questions</p>
             </div>
-            
-            <div className="space-y-3">
-              <button
-                onClick={startTest}
-                className="w-full px-6 py-3 bg-gradient-to-r from-purple-500 to-pink-500 text-white font-semibold rounded-xl hover:from-purple-600 hover:to-pink-600 transition-all"
-              >
-                Start Test
-              </button>
-              <button
-                onClick={() => navigate(`/student/course/${courseId}`)}
-                className="w-full px-6 py-3 bg-white/10 text-white font-semibold rounded-xl hover:bg-white/20 transition-all"
-              >
-                Back to Course
-              </button>
+            <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-3 text-center">
+              <p className="font-display text-lg font-extrabold text-slate-900 tabular-nums">
+                {formatTime(timeLeft)}
+              </p>
+              <p className="text-[11px] font-medium text-slate-500">Time Limit</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-3 text-center">
+              <p className="font-display text-lg font-extrabold text-slate-900 tabular-nums">60%</p>
+              <p className="text-[11px] font-medium text-slate-500">Pass Mark</p>
             </div>
           </div>
+
+          {ranking && ranking.attemptsCount > 0 && (
+            <div className="mb-5 rounded-xl bg-indigo-50/80 border border-indigo-100 p-3.5">
+              <div className="flex items-center justify-between text-xs font-semibold text-indigo-800 mb-2">
+                <span className="inline-flex items-center gap-1.5">
+                  <Trophy className="w-3.5 h-3.5 text-amber-500" />
+                  Your Current Standing
+                </span>
+                <span>{ranking.attemptsCount} {ranking.attemptsCount === 1 ? 'attempt' : 'attempts'}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="bg-white rounded-lg p-2.5 text-center border border-indigo-100">
+                  <p className="font-display text-lg font-extrabold text-indigo-700 tabular-nums">
+                    {ranking.rank ? `#${ranking.rank}` : '—'}
+                    <span className="text-xs font-medium text-slate-400">
+                      {' '}of {ranking.totalParticipants}
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-slate-500">Class Rank</p>
+                </div>
+                <div className="bg-white rounded-lg p-2.5 text-center border border-indigo-100">
+                  <p className="font-display text-lg font-extrabold text-emerald-600 tabular-nums">
+                    {ranking.bestScore ?? 0}%
+                  </p>
+                  <p className="text-[11px] text-slate-500">Best Score</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={startTest}
+              className="w-full min-h-[48px] rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white text-sm font-bold shadow-sm transition"
+            >
+              {ranking?.attemptsCount > 0 ? 'Retake to Improve Rank' : 'Start Mock Test'}
+            </button>
+            {ranking?.attemptsCount > 0 && (
+              <button
+                type="button"
+                onClick={handleOpenCertificate}
+                disabled={certificateModal.loading}
+                className="w-full min-h-[44px] rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-sm font-semibold inline-flex items-center justify-center gap-2 transition disabled:opacity-60"
+              >
+                <FileBadge className="w-4 h-4" />
+                {certificateModal.loading ? 'Preparing...' : 'View Certificate (linnetclasses)'}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => navigate(`/student/course/${courseId}`)}
+              className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 text-sm font-semibold transition"
+            >
+              Back to Course
+            </button>
+          </div>
         </motion.div>
+
+        <CertificateModal
+          isOpen={certificateModal.isOpen}
+          onClose={() => setCertificateModal({ isOpen: false, data: null, loading: false })}
+          certificate={certificateModal.data}
+        />
       </div>
     );
   }
 
+  /* ==================== RESULTS SCREEN ==================== */
   if (showResults) {
-    const results = calculateResults();
+    const results = gradedResult || { score: 0, total: totalQuestions, percentage: 0 };
     const passed = results.percentage >= 60;
-    
+
     return (
-      <div className="min-h-screen bg-gray-900 p-4">
-        <div className="max-w-4xl mx-auto">
+      <div className="min-h-[calc(100vh-56px)] lg:min-h-screen bg-slate-50 p-3 sm:p-6">
+        <div className="max-w-3xl mx-auto space-y-5">
           <motion.div
-            initial={{ opacity: 0, y: 20 }}
+            initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            className="bg-white/5 backdrop-blur-xl rounded-3xl p-8 border border-white/10"
+            className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-8 text-center"
           >
-            <div className="text-center mb-8">
-              <div className={`w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-6 ${
-                passed ? 'bg-gradient-to-r from-green-500 to-emerald-500' : 'bg-gradient-to-r from-red-500 to-pink-500'
-              }`}>
-                {passed ? <CheckCircle className="w-10 h-10 text-white" /> : <XCircle className="w-10 h-10 text-white" />}
-              </div>
-              <h2 className="text-3xl font-bold text-white mb-2">
-                {passed ? 'Congratulations!' : 'Keep Practicing!'}
-              </h2>
-              <p className="text-gray-300">
-                You scored {results.score} out of {results.total} ({results.percentage}%)
-              </p>
+            <div
+              className={`w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4 ${
+                passed ? 'bg-emerald-50 text-emerald-600' : 'bg-amber-50 text-amber-600'
+              }`}
+            >
+              <Award className="w-8 h-8" />
             </div>
+            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
+              {passed ? 'Well done!' : 'Keep practicing!'}
+            </h1>
+            <p className="text-sm text-slate-500 mt-1">
+              {chapter.title}
+              {results.attemptNumber ? ` • Attempt #${results.attemptNumber}` : ''}
+            </p>
 
-            {/* Results Summary */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-              <div className="bg-white/5 rounded-xl p-4 text-center">
-                <div className="text-2xl font-bold text-cyan-400">{results.score}</div>
-                <div className="text-gray-400 text-sm">Correct Answers</div>
+            {/* Improvement Callout */}
+            {(improvement?.rankImproved || improvement?.scoreImproved) && (
+              <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-2 px-3.5 py-2 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+                <TrendingUp className="w-4 h-4" />
+                {improvement.rankImproved && (
+                  <span>
+                    Rank improved: #{improvement.previousRank} &rarr; #{ranking?.rank}
+                  </span>
+                )}
+                {improvement.rankImproved && improvement.scoreImproved && <span>&middot;</span>}
+                {improvement.scoreImproved && (
+                  <span>
+                    New best: {improvement.previousBestScore}% &rarr; {results.percentage}%
+                  </span>
+                )}
               </div>
-              <div className="bg-white/5 rounded-xl p-4 text-center">
-                <div className="text-2xl font-bold text-purple-400">{results.total - results.score}</div>
-                <div className="text-gray-400 text-sm">Incorrect Answers</div>
+            )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 mt-6">
+              <div className="rounded-xl bg-emerald-50 border border-emerald-100 p-3 sm:p-4">
+                <p className="font-display text-xl sm:text-2xl font-extrabold text-emerald-700 tabular-nums">
+                  {results.score}/{results.total}
+                </p>
+                <p className="text-[11px] sm:text-xs font-medium text-emerald-700/80">Correct</p>
               </div>
-              <div className="bg-white/5 rounded-xl p-4 text-center">
-                <div className={`text-2xl font-bold ${passed ? 'text-green-400' : 'text-red-400'}`}>
+              <div className="rounded-xl bg-indigo-50 border border-indigo-100 p-3 sm:p-4">
+                <p className="font-display text-xl sm:text-2xl font-extrabold text-indigo-700 tabular-nums">
                   {results.percentage}%
-                </div>
-                <div className="text-gray-400 text-sm">Score</div>
+                </p>
+                <p className="text-[11px] sm:text-xs font-medium text-indigo-700/80">This Attempt</p>
+              </div>
+              <div className="rounded-xl bg-amber-50 border border-amber-100 p-3 sm:p-4">
+                <p className="font-display text-xl sm:text-2xl font-extrabold text-amber-700 tabular-nums">
+                  {ranking?.rank ? `#${ranking.rank}` : '—'}
+                </p>
+                <p className="text-[11px] sm:text-xs font-medium text-amber-700/80">
+                  Rank of {ranking?.totalParticipants || 1}
+                </p>
+              </div>
+              <div className="rounded-xl bg-violet-50 border border-violet-100 p-3 sm:p-4">
+                <p className="font-display text-xl sm:text-2xl font-extrabold text-violet-700 tabular-nums">
+                  {ranking?.bestScore ?? results.percentage}%
+                </p>
+                <p className="text-[11px] sm:text-xs font-medium text-violet-700/80">
+                  Best Score
+                </p>
               </div>
             </div>
 
-            {/* Question Review */}
-            <div className="space-y-4 mb-8">
-              <h3 className="text-xl font-semibold text-white">Review Answers</h3>
-              {chapter?.questions?.map((question, index) => {
-                const userAnswer = answers[index];
-                const isCorrect = userAnswer === question.correctAnswer;
-                
-                return (
-                  <div key={index} className="bg-white/5 rounded-xl p-4">
-                    <div className="flex items-start gap-3">
-                      <div className={`w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 mt-1 ${
-                        isCorrect ? 'bg-green-500' : 'bg-red-500'
-                      }`}>
-                        {isCorrect ? <CheckCircle className="w-4 h-4 text-white" /> : <XCircle className="w-4 h-4 text-white" />}
-                      </div>
-                      <div className="flex-1">
-                        <p className="text-white font-medium mb-2">Q{index + 1}. {question.question}</p>
-                        
-                        {/* Question Image in Results */}
-                        {question.questionImage && (
-                          <div className="my-3">
-                            <img
-                              src={question.questionImage}
-                              alt="Question illustration"
-                              className="max-w-full h-auto rounded-lg"
-                              style={{ maxHeight: '200px' }}
-                            />
-                          </div>
-                        )}
-                        
-                        <div className="space-y-1 text-sm">
-                          <p className="text-green-400">✓ Correct: {question.options[question.correctAnswer]}</p>
-                          {userAnswer !== undefined && userAnswer !== question.correctAnswer && (
-                            <p className="text-red-400">✗ Your answer: {question.options[userAnswer]}</p>
-                          )}
-                          {question.explanation && (
-                            <p className="text-gray-300 mt-2">💡 {question.explanation}</p>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+            {/* Certificate Banner */}
+            <div className="mt-5 rounded-xl bg-gradient-to-r from-indigo-950 to-indigo-800 p-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-amber-400/20 text-amber-300 flex items-center justify-center flex-shrink-0">
+                  <FileBadge className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold truncate">
+                    {passed ? 'Certificate of Achievement' : 'Certificate of Participation'}
+                  </p>
+                  <p className="text-xs text-indigo-200 truncate">
+                    Issued by <strong>linnetclasses</strong> &middot; Based on your best score &amp; rank
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={handleOpenCertificate}
+                disabled={certificateModal.loading}
+                className="w-full sm:w-auto min-h-[44px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-indigo-950 text-xs sm:text-sm font-bold whitespace-nowrap transition disabled:opacity-60"
+              >
+                {certificateModal.loading ? 'Generating...' : 'Generate Certificate'}
+              </button>
             </div>
 
-            {/* Action Buttons */}
-            <div className="flex flex-col sm:flex-row gap-4">
+            <div className="mt-5 flex flex-col sm:flex-row gap-2.5">
               <button
+                type="button"
                 onClick={resetTest}
-                className="flex-1 px-6 py-3 bg-gradient-to-r from-purple-500 to-pink-500 text-white font-semibold rounded-xl hover:from-purple-600 hover:to-pink-600 transition-all flex items-center justify-center gap-2"
+                className="flex-1 min-h-[46px] px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition"
               >
                 <RotateCcw className="w-4 h-4" />
-                Retake Test
+                Try Again to Improve Rank
               </button>
               <button
+                type="button"
                 onClick={() => navigate(`/student/course/${courseId}`)}
-                className="flex-1 px-6 py-3 bg-white/10 text-white font-semibold rounded-xl hover:bg-white/20 transition-all"
+                className="flex-1 min-h-[46px] px-5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold inline-flex items-center justify-center gap-2 transition"
               >
+                <ArrowLeft className="w-4 h-4" />
                 Back to Course
               </button>
             </div>
           </motion.div>
+
+          {/* Enrolled Students Leaderboard */}
+          {ranking && ranking.leaderboard && ranking.leaderboard.length > 0 && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+                <div className="flex items-center gap-2">
+                  <Trophy className="w-5 h-5 text-amber-500" />
+                  <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
+                    Class Leaderboard
+                  </h2>
+                </div>
+                <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500">
+                  <Users className="w-3.5 h-3.5" />
+                  {ranking.totalParticipants} of {ranking.totalEnrolled} enrolled attempted
+                </span>
+              </div>
+
+              <div className="divide-y divide-slate-100">
+                {ranking.leaderboard.map((entry) => {
+                  const medalTone =
+                    entry.rank === 1
+                      ? 'bg-amber-100 text-amber-700'
+                      : entry.rank === 2
+                      ? 'bg-slate-200 text-slate-700'
+                      : entry.rank === 3
+                      ? 'bg-orange-100 text-orange-700'
+                      : 'bg-slate-100 text-slate-600';
+                  return (
+                    <div
+                      key={`${entry.rank}-${entry.name}-${entry.isCurrentUser}`}
+                      className={`py-2.5 px-2.5 sm:px-3 rounded-xl flex items-center justify-between gap-3 ${
+                        entry.isCurrentUser ? 'bg-indigo-50 ring-1 ring-indigo-200 my-1' : ''
+                      }`}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span
+                          className={`w-7 h-7 rounded-lg text-xs font-extrabold flex items-center justify-center flex-shrink-0 tabular-nums ${medalTone}`}
+                        >
+                          #{entry.rank}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-900 truncate">
+                            {entry.name}
+                            {entry.isCurrentUser && (
+                              <span className="ml-1.5 text-[11px] font-bold text-indigo-600">
+                                (You)
+                              </span>
+                            )}
+                          </p>
+                          <p className="text-[11px] text-slate-500 tabular-nums">
+                            {entry.attempts} {entry.attempts === 1 ? 'attempt' : 'attempts'} &middot;{' '}
+                            {formatTime(entry.timeSpent)}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="text-right flex-shrink-0">
+                        <p className="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums">
+                          {entry.bestScore}%
+                        </p>
+                        <p className="text-[10px] text-slate-400 tabular-nums">
+                          {entry.correctAnswers}/{entry.totalQuestions}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Attempt History */}
+          {ranking && ranking.attemptHistory && ranking.attemptHistory.length > 0 && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 sm:p-6">
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <h2 className="font-display text-base sm:text-lg font-bold text-slate-900">
+                  Your Attempt History
+                </h2>
+                <span className="text-xs font-medium text-slate-500">
+                  {ranking.attemptsCount} total
+                </span>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {ranking.attemptHistory.map((item) => (
+                  <div
+                    key={item._id || item.attemptNumber}
+                    className="py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="font-bold text-slate-700 whitespace-nowrap">
+                        Attempt #{item.attemptNumber}
+                      </span>
+                      {item.isBest && (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold uppercase">
+                          Best
+                        </span>
+                      )}
+                      <span className="text-slate-400 hidden sm:inline truncate">
+                        {new Date(item.completedAt).toLocaleString('en-IN', {
+                          day: 'numeric',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3 flex-shrink-0 tabular-nums">
+                      <span className="text-slate-500">{formatTime(item.timeSpent)}</span>
+                      <span className="font-bold text-slate-900">
+                        {item.score}% ({item.correctAnswers}/{item.totalQuestions})
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Answer Review */}
+          <div className="space-y-3">
+            <h2 className="font-display text-lg font-bold text-slate-900 px-1">
+              Answer Review
+            </h2>
+            {questions.map((question, index) => {
+              const qId = question._id || index.toString();
+              const review = reviewMap[qId];
+              const userAns = answers[index];
+              const correctIdx =
+                review?.correctAnswer !== undefined ? review.correctAnswer : question.correctAnswer;
+              const isCorrect =
+                review?.isCorrect !== undefined
+                  ? Boolean(review.isCorrect)
+                  : correctIdx !== undefined && userAns === correctIdx;
+              const explanation = review?.explanation ?? question.explanation;
+
+              return (
+                <div
+                  key={qId}
+                  className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-sm"
+                >
+                  <div className="flex items-start gap-3">
+                    <div
+                      className={`w-7 h-7 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 ${
+                        isCorrect ? 'bg-emerald-100 text-emerald-600' : 'bg-red-100 text-red-600'
+                      }`}
+                    >
+                      {isCorrect ? (
+                        <CheckCircle2 className="w-4 h-4" />
+                      ) : (
+                        <XCircle className="w-4 h-4" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm sm:text-base font-semibold text-slate-900 leading-snug break-words">
+                        Q{index + 1}. {question.question}
+                      </p>
+
+                      {question.questionImage && (
+                        <img
+                          src={question.questionImage}
+                          alt="Question illustration"
+                          className="mt-3 max-h-48 w-auto rounded-lg border border-slate-200"
+                        />
+                      )}
+
+                      <div className="mt-3 space-y-1.5 text-xs sm:text-sm">
+                        {correctIdx !== undefined && (
+                          <p className="text-emerald-700 font-medium">
+                            Correct answer: {question.options[correctIdx]}
+                          </p>
+                        )}
+                        {userAns !== undefined && userAns !== correctIdx && (
+                          <p className="text-red-600">
+                            Your answer: {question.options[userAns]}
+                          </p>
+                        )}
+                        {userAns === undefined && (
+                          <p className="text-slate-500">Not answered</p>
+                        )}
+                        {explanation && (
+                          <div className="mt-2 p-3 rounded-xl bg-indigo-50 border border-indigo-100 text-slate-700 leading-relaxed">
+                            <span className="font-semibold text-indigo-800">Explanation: </span>
+                            {explanation}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
+
+        <CertificateModal
+          isOpen={certificateModal.isOpen}
+          onClose={() => setCertificateModal({ isOpen: false, data: null, loading: false })}
+          certificate={certificateModal.data}
+        />
       </div>
     );
   }
 
-  const currentQ = chapter?.questions?.[currentQuestion];
-  
+  /* ==================== ACTIVE TEST SCREEN ==================== */
+  const currentQ = questions[currentQuestion];
+  const isLowTime = timeLeft <= 60;
+  const progressPct = Math.round(((currentQuestion + 1) / totalQuestions) * 100);
+
   return (
-    <div className="min-h-screen bg-gray-900">
-      {/* Header */}
-      <div className="bg-gray-900/95 backdrop-blur-xl border-b border-white/10 sticky top-14 lg:top-0 z-20">
-        <div className="max-w-4xl mx-auto px-3 sm:px-4 py-3 sm:py-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 sm:gap-4 min-w-0">
-              <button
-                onClick={() => navigate(`/student/course/${courseId}`)}
-                aria-label="Back to course"
-                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center hover:bg-white/10 rounded-xl transition-colors flex-shrink-0"
-              >
-                <ArrowLeft className="w-5 h-5 text-white" />
-              </button>
-              <div className="min-w-0">
-                <h1 className="text-base sm:text-lg font-bold text-white truncate">Mock Test</h1>
-                <p className="text-gray-400 text-xs sm:text-sm">Q {currentQuestion + 1} of {chapter?.questions?.length}</p>
-              </div>
+    <div className="min-h-[calc(100vh-56px)] lg:min-h-screen bg-slate-50 text-slate-900 pb-6">
+      {/* Sticky Test Header */}
+      <header className="sticky top-14 lg:top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200">
+        <div className="max-w-3xl mx-auto px-3 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate(`/student/course/${courseId}`)}
+              aria-label="Exit test"
+              className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 flex-shrink-0"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <p className="font-display text-sm sm:text-base font-bold text-slate-900 truncate">
+                {chapter.title}
+              </p>
+              <p className="text-[11px] sm:text-xs text-slate-500">
+                Question {currentQuestion + 1} of {totalQuestions} &middot; {answeredCount} answered
+              </p>
             </div>
-            <div className="flex items-center gap-2 flex-shrink-0">
-              <div className="flex items-center gap-1.5 sm:gap-2 bg-red-500/20 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-full border border-red-500/30 whitespace-nowrap">
-                <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-red-400" />
-                <span className="text-red-400 font-semibold text-xs sm:text-sm tabular-nums">{formatTime(timeLeft)}</span>
-              </div>
-            </div>
+          </div>
+
+          <div
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold tabular-nums flex-shrink-0 border ${
+              isLowTime
+                ? 'bg-red-50 border-red-200 text-red-600'
+                : 'bg-slate-100 border-slate-200 text-slate-800'
+            }`}
+          >
+            <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+            {formatTime(timeLeft)}
           </div>
         </div>
-      </div>
+        <div className="h-1 bg-slate-100">
+          <div
+            className="h-full bg-indigo-600 transition-all duration-300"
+            style={{ width: `${progressPct}%` }}
+          />
+        </div>
+      </header>
 
-      <div className="max-w-4xl mx-auto p-3 sm:p-4 lg:p-6">
+      <div className="max-w-3xl mx-auto px-3 sm:px-5 pt-4 sm:pt-6 space-y-4 sm:space-y-5">
+        {/* Question Card */}
         <motion.div
           key={currentQuestion}
-          initial={{ opacity: 0, x: 20 }}
+          initial={{ opacity: 0, x: 12 }}
           animate={{ opacity: 1, x: 0 }}
-          className="bg-white/5 backdrop-blur-xl rounded-2xl sm:rounded-3xl p-4 sm:p-8 border border-white/10"
+          transition={{ duration: 0.2 }}
+          className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 sm:p-7"
         >
-          {/* Question */}
-          <div className="mb-5 sm:mb-8">
-            <h2 className="text-lg sm:text-2xl font-bold text-white mb-2 sm:mb-4">
-              Question {currentQuestion + 1}
-            </h2>
-            <p className="text-gray-200 text-base sm:text-lg leading-relaxed mb-4 break-words">
-              {currentQ?.question}
-            </p>
-            
-            {/* Question Image */}
-            {currentQ?.questionImage && (
-              <div className="mt-3 mb-5">
-                <div className="bg-white/5 rounded-xl p-2 sm:p-4 border border-white/10">
-                  <img
-                    src={currentQ.questionImage}
-                    alt="Question illustration"
-                    className="max-w-full h-auto rounded-lg mx-auto"
-                    style={{ maxHeight: '360px' }}
-                  />
-                </div>
-              </div>
-            )}
-          </div>
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold mb-3">
+            Question {currentQuestion + 1}
+          </span>
+
+          <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-relaxed break-words">
+            {currentQ?.question}
+          </h2>
+
+          {currentQ?.questionImage && (
+            <div className="mt-4 rounded-xl bg-slate-50 border border-slate-200 p-2 sm:p-3">
+              <img
+                src={currentQ.questionImage}
+                alt="Question illustration"
+                className="max-w-full h-auto rounded-lg mx-auto"
+                style={{ maxHeight: '340px' }}
+              />
+            </div>
+          )}
 
           {/* Options */}
-          <div className="space-y-3 sm:space-y-4 mb-6 sm:mb-8">
-            {currentQ?.options?.map((option, index) => (
-              <button
-                key={index}
-                onClick={() => handleAnswerSelect(currentQuestion, index)}
-                className={`w-full text-left p-3.5 sm:p-4 min-h-[52px] rounded-xl transition-all border active:scale-[0.99] ${
-                  answers[currentQuestion] === index
-                    ? 'bg-gradient-to-r from-cyan-500/20 to-purple-500/20 border-cyan-500/50'
-                    : 'bg-white/5 border-white/10 hover:bg-white/10'
-                }`}
-              >
-                <div className="flex items-start gap-3">
-                  <div className={`w-6 h-6 mt-0.5 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${
-                    answers[currentQuestion] === index
-                      ? 'border-cyan-400 bg-cyan-400'
-                      : 'border-gray-400'
-                  }`}>
-                    {answers[currentQuestion] === index && (
-                      <CheckCircle className="w-4 h-4 text-white" />
-                    )}
-                  </div>
-                  <span className="text-white text-sm sm:text-base leading-snug break-words">{option}</span>
-                </div>
-              </button>
-            ))}
+          <div className="mt-5 space-y-2.5">
+            {currentQ?.options?.map((option, index) => {
+              const selected = answers[currentQuestion] === index;
+              const letter = String.fromCharCode(65 + index);
+              return (
+                <button
+                  key={index}
+                  type="button"
+                  onClick={() => handleAnswerSelect(currentQuestion, index)}
+                  className={`w-full min-h-[54px] text-left p-3.5 sm:p-4 rounded-xl border-2 transition-all active:scale-[0.99] flex items-start gap-3 ${
+                    selected
+                      ? 'border-indigo-600 bg-indigo-50/70'
+                      : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  <span
+                    className={`w-7 h-7 rounded-lg text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5 ${
+                      selected
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {letter}
+                  </span>
+                  <span
+                    className={`text-sm sm:text-base leading-snug break-words pt-0.5 ${
+                      selected ? 'font-semibold text-indigo-950' : 'text-slate-800'
+                    }`}
+                  >
+                    {option}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
-          {/* Navigation */}
-          <div className="flex items-center justify-between gap-3">
+          {/* Nav Buttons */}
+          <div className="mt-6 pt-5 border-t border-slate-100 flex items-center gap-3">
             <button
-              onClick={() => setCurrentQuestion(Math.max(0, currentQuestion - 1))}
+              type="button"
+              onClick={() => setCurrentQuestion((q) => Math.max(0, q - 1))}
               disabled={currentQuestion === 0}
-              className="flex-1 sm:flex-none min-h-[48px] px-4 sm:px-6 py-3 bg-white/10 text-white text-sm sm:text-base font-semibold rounded-xl disabled:opacity-50 disabled:cursor-not-allowed hover:bg-white/20 transition-all flex items-center justify-center gap-2"
+              className="flex-1 sm:flex-none min-h-[48px] px-5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed transition"
             >
               <ArrowLeft className="w-4 h-4" />
               Previous
             </button>
-            
-            {currentQuestion === chapter?.questions?.length - 1 ? (
+
+            <div className="hidden sm:block flex-1" />
+
+            {currentQuestion === totalQuestions - 1 ? (
               <button
+                type="button"
                 onClick={handleSubmitTest}
-                className="flex-1 sm:flex-none min-h-[48px] px-4 sm:px-6 py-3 bg-gradient-to-r from-green-500 to-emerald-500 text-white text-sm sm:text-base font-semibold rounded-xl hover:from-green-600 hover:to-emerald-600 transition-all flex items-center justify-center"
+                disabled={submitting}
+                className="flex-1 sm:flex-none min-h-[48px] px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-sm font-bold inline-flex items-center justify-center gap-2 disabled:opacity-60 transition"
               >
-                Submit Test
+                {submitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Submitting...
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" />
+                    Submit Test
+                  </>
+                )}
               </button>
             ) : (
               <button
-                onClick={() => setCurrentQuestion(Math.min(chapter?.questions?.length - 1, currentQuestion + 1))}
-                className="flex-1 sm:flex-none min-h-[48px] px-4 sm:px-6 py-3 bg-gradient-to-r from-cyan-500 to-purple-500 text-white text-sm sm:text-base font-semibold rounded-xl hover:from-cyan-600 hover:to-purple-600 transition-all flex items-center justify-center gap-2"
+                type="button"
+                onClick={() => setCurrentQuestion((q) => Math.min(totalQuestions - 1, q + 1))}
+                className="flex-1 sm:flex-none min-h-[48px] px-6 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition"
               >
                 Next
                 <ArrowRight className="w-4 h-4" />
@@ -471,24 +909,41 @@ function MockTest() {
         </motion.div>
 
         {/* Question Navigator */}
-        <div className="mt-4 sm:mt-6 bg-white/5 backdrop-blur-xl rounded-2xl p-4 sm:p-6 border border-white/10">
-          <h3 className="text-white text-sm sm:text-base font-semibold mb-3 sm:mb-4">Question Navigator</h3>
-          <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2">
-            {chapter?.questions?.map((_, index) => (
-              <button
-                key={index}
-                onClick={() => setCurrentQuestion(index)}
-                className={`h-10 w-full rounded-lg text-sm font-medium transition-all ${
-                  currentQuestion === index
-                    ? 'bg-gradient-to-r from-cyan-500 to-purple-500 text-white'
-                    : answers[index] !== undefined
-                    ? 'bg-green-500 text-white'
-                    : 'bg-white/10 text-gray-300 hover:bg-white/20'
-                }`}
-              >
-                {index + 1}
-              </button>
-            ))}
+        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <h3 className="font-display text-sm font-bold text-slate-900">Question Navigator</h3>
+            <div className="flex items-center gap-3 text-[11px] text-slate-500">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500" />
+                Answered
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-sm bg-slate-200" />
+                Pending
+              </span>
+            </div>
+          </div>
+          <div className="grid grid-cols-6 sm:grid-cols-10 gap-2">
+            {questions.map((_, index) => {
+              const isCurrent = currentQuestion === index;
+              const isAnswered = answers[index] !== undefined;
+              return (
+                <button
+                  key={index}
+                  type="button"
+                  onClick={() => setCurrentQuestion(index)}
+                  className={`h-10 rounded-lg text-xs sm:text-sm font-bold transition ${
+                    isCurrent
+                      ? 'bg-indigo-600 text-white ring-2 ring-indigo-300'
+                      : isAnswered
+                      ? 'bg-emerald-500 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  {index + 1}
+                </button>
+              );
+            })}
           </div>
         </div>
       </div>

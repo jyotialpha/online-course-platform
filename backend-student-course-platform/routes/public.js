@@ -14,7 +14,7 @@ router.get('/courses', async (req, res, next) => {
     // Exclude deleted and expired courses for public access
     const filter = {
       isDeleted: { $ne: true },
-      status: { $ne: 'expired' }
+      status: { $nin: ['deleted', 'expired'] }
     };
     const courses = await courseService.getCoursesWithPagination(filter, { createdAt: -1 }, skip, limit);
     

@@ -1,7 +1,24 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { motion } from 'framer-motion';
-import { BookOpen, FileText, HelpCircle, ArrowLeft, ArrowRight, Lock, CheckCircle, Maximize2, Minimize2, Monitor, Smartphone, Menu, X, RotateCcw, ChevronUp, ChevronDown, Clock } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  FileText,
+  HelpCircle,
+  List,
+  Lock,
+  Maximize2,
+  Minimize2,
+  PlayCircle,
+  RotateCcw,
+  X,
+} from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
 import SecurePDFViewer from '../components/student/SecurePDFViewer';
 import progressService from '../services/progressService';
@@ -15,10 +32,10 @@ function CourseLearning() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [viewMode, setViewMode] = useState('desktop');
-  const [showMobileMenu, setShowMobileMenu] = useState(false);
+  const [showMobileChapters, setShowMobileChapters] = useState(false);
+  const [mobileTab, setMobileTab] = useState('notes'); // notes | quiz
   const [progress, setProgress] = useState(null);
-  const [expandedSubjects, setExpandedSubjects] = useState({});
+  const [expandedSubjects, setExpandedSubjects] = useState({ 0: true });
 
   useEffect(() => {
     fetchCourse();
@@ -29,49 +46,44 @@ function CourseLearning() {
     try {
       const token = localStorage.getItem('token');
       if (!token) {
-        setError('Authentication required. Please log in again.');
+        setError('Please sign in again to open this course.');
         return;
       }
-      
+
       const response = await fetch(`${API_BASE_URL}/api/protected/student/course/${courseId}`, {
-        headers: { Authorization: `Bearer ${token}` }
+        headers: { Authorization: `Bearer ${token}` },
       });
-      
+
       if (response.ok) {
         const data = await response.json();
         if (!data.data?.course) {
-          setError('Course data is unavailable.');
+          setError('Course details are currently unavailable.');
           return;
         }
         setCourse(data.data.course);
-        // Expand first subject by default
         if (data.data.course.subjects?.length > 0) {
           setExpandedSubjects({ 0: true });
         }
       } else if (response.status === 410) {
         const errorData = await response.json().catch(() => ({}));
         if (errorData.code === 'COURSE_DELETED') {
-          setError('This course has been removed by the administrator. You can no longer access its content.');
+          setError('This course has been removed by the administrator.');
         } else if (errorData.code === 'COURSE_EXPIRED') {
-          setError('This course has expired. Access is no longer available.');
+          setError('This course has expired and is no longer available.');
         } else {
-          setError(errorData.message || 'Course is no longer available');
+          setError(errorData.message || 'Course is no longer available.');
         }
       } else if (response.status === 403) {
-        setError('You are not enrolled in this course or your access has been revoked.');
+        setError('You are not enrolled in this course yet.');
       } else if (response.status === 404) {
-        setError('Course not found. It may have been removed.');
+        setError('Course not found.');
       } else {
         const errorData = await response.json().catch(() => ({}));
-        setError(errorData.message || `Failed to load course (Error ${response.status})`);
+        setError(errorData.message || `Could not load course (Error ${response.status}).`);
       }
-    } catch (error) {
-      console.error('Course fetch error:', error);
-      if (error.name === 'TypeError' && error.message.includes('fetch')) {
-        setError('Network error. Please check your connection and try again.');
-      } else {
-        setError('An unexpected error occurred. Please try again.');
-      }
+    } catch (err) {
+      console.error('Course fetch error:', err);
+      setError('Network error. Please check your internet connection and try again.');
     } finally {
       setLoading(false);
     }
@@ -81,9 +93,8 @@ function CourseLearning() {
     try {
       const progressData = await progressService.getCourseProgress(courseId);
       setProgress(progressData.data?.progress || null);
-    } catch (error) {
-      console.error('Failed to fetch progress:', error);
-      // Don't show error to user for progress fetch failure
+    } catch (err) {
+      console.error('Failed to fetch progress:', err);
       setProgress(null);
     }
   };
@@ -91,65 +102,98 @@ function CourseLearning() {
   const handleChapterSelect = (subjectIndex, chapterIndex) => {
     setCurrentSubject(subjectIndex);
     setCurrentChapter(chapterIndex);
-    // Mark chapter as accessed even without PDF
+    setExpandedSubjects((prev) => ({ ...prev, [subjectIndex]: true }));
+    setShowMobileChapters(false);
+    setMobileTab('notes');
+
     const chapter = course?.subjects?.[subjectIndex]?.chapters?.[chapterIndex];
     if (chapter?._id) {
-      progressService.updateChapterProgress(courseId, chapter._id, 0)
-        .catch(error => console.error('Failed to mark chapter access:', error));
+      progressService
+        .updateChapterProgress(courseId, chapter._id, 0)
+        .then(() => fetchProgress())
+        .catch((err) => console.error('Failed to mark chapter access:', err));
     }
-    setTimeout(() => fetchProgress(), 1000);
+
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handlePrevChapter = () => {
+    if (currentChapter > 0) {
+      handleChapterSelect(currentSubject, currentChapter - 1);
+    } else if (currentSubject > 0) {
+      const prevSubjectChapters = course.subjects[currentSubject - 1]?.chapters?.length || 1;
+      handleChapterSelect(currentSubject - 1, prevSubjectChapters - 1);
+    }
+  };
+
+  const handleNextChapter = () => {
+    const currentChaptersLen = course?.subjects?.[currentSubject]?.chapters?.length || 0;
+    if (currentChapter < currentChaptersLen - 1) {
+      handleChapterSelect(currentSubject, currentChapter + 1);
+    } else if (currentSubject < (course?.subjects?.length || 0) - 1) {
+      handleChapterSelect(currentSubject + 1, 0);
+    }
+  };
+
+  const handleResetProgress = async () => {
+    if (
+      !window.confirm(
+        'Reset all progress for this course? This clears completed chapters and test scores.'
+      )
+    ) {
+      return;
+    }
+    try {
+      await progressService.resetCourseProgress(courseId);
+      await fetchProgress();
+    } catch (err) {
+      console.error('Reset progress failed:', err);
+      alert('Failed to reset progress. Please try again.');
+    }
   };
 
   const toggleSubject = (subjectIndex) => {
-    setExpandedSubjects(prev => ({
+    setExpandedSubjects((prev) => ({
       ...prev,
-      [subjectIndex]: !prev[subjectIndex]
+      [subjectIndex]: !prev[subjectIndex],
     }));
   };
 
   const handleStartMockTest = () => {
-    navigate(`/student/course/${courseId}/subject/${currentSubject}/chapter/${currentChapter}/test`);
+    navigate(
+      `/student/course/${courseId}/subject/${currentSubject}/chapter/${currentChapter}/test`
+    );
   };
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-gray-900 flex items-center justify-center">
-        <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-cyan-400"></div>
+      <div className="min-h-[calc(100vh-56px)] lg:min-h-screen bg-slate-50 flex flex-col items-center justify-center gap-3 p-6">
+        <div className="w-10 h-10 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" />
+        <p className="text-sm font-medium text-slate-600">Opening your course...</p>
       </div>
     );
   }
 
   if (error) {
-    const isDeleted = error.includes('removed by the administrator');
-    const isExpired = error.includes('expired');
-    
+    const isExpired = error.toLowerCase().includes('expired');
     return (
-      <div className="min-h-screen bg-gray-900 flex items-center justify-center p-4">
-        <div className="text-center max-w-md">
-          <div className={`w-16 h-16 mx-auto mb-4 rounded-full flex items-center justify-center ${
-            isDeleted ? 'bg-red-500/20 border-2 border-red-500/30' : 
-            isExpired ? 'bg-orange-500/20 border-2 border-orange-500/30' : 
-            'bg-red-500/20 border-2 border-red-500/30'
-          }`}>
-            {isDeleted ? (
-              <X className="w-8 h-8 text-red-400" />
-            ) : isExpired ? (
-              <Clock className="w-8 h-8 text-orange-400" />
-            ) : (
-              <X className="w-8 h-8 text-red-400" />
-            )}
+      <div className="min-h-[calc(100vh-56px)] lg:min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 sm:p-8 max-w-md w-full text-center">
+          <div
+            className={`w-14 h-14 mx-auto mb-4 rounded-2xl flex items-center justify-center ${
+              isExpired ? 'bg-amber-50 text-amber-600' : 'bg-red-50 text-red-600'
+            }`}
+          >
+            {isExpired ? <Clock className="w-7 h-7" /> : <X className="w-7 h-7" />}
           </div>
-          <h2 className={`text-2xl font-bold mb-2 ${
-            isDeleted ? 'text-red-400' : 
-            isExpired ? 'text-orange-400' : 
-            'text-red-400'
-          }`}>
-            {isDeleted ? 'Course Deleted' : isExpired ? 'Course Expired' : 'Course Unavailable'}
+          <h2 className="font-display text-xl font-bold text-slate-900 mb-2">
+            {isExpired ? 'Course Expired' : 'Course Unavailable'}
           </h2>
-          <p className="text-gray-300 text-lg mb-6">{error}</p>
+          <p className="text-sm text-slate-600 mb-6 leading-relaxed">{error}</p>
           <button
+            type="button"
             onClick={() => navigate('/student/my-courses')}
-            className="px-6 py-3 bg-gradient-to-r from-cyan-500 to-purple-500 text-white rounded-xl hover:from-cyan-600 hover:to-purple-600 transition-all"
+            className="w-full min-h-[46px] px-5 py-3 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold rounded-xl transition"
           >
             Back to My Courses
           </button>
@@ -158,341 +202,470 @@ function CourseLearning() {
     );
   }
 
+  const activeSubject = course?.subjects?.[currentSubject];
+  const activeChapter = activeSubject?.chapters?.[currentChapter];
+  const hasPdf = Boolean(activeChapter?.hasPdf || activeChapter?.pdf);
+  const questionCount = activeChapter?.questionCount ?? activeChapter?.questions?.length ?? 0;
+  const testDurationLabel = `${
+    Number(activeChapter?.testDuration) > 0 ? activeChapter.testDuration : 30
+  } min total`;
+  const overallProgress = Math.min(100, progress?.overallProgress || 0);
+  const isFirstChapter = currentSubject === 0 && currentChapter === 0;
+  const isLastChapter =
+    currentSubject === (course?.subjects?.length || 1) - 1 &&
+    currentChapter === (activeSubject?.chapters?.length || 1) - 1;
+
+  const totalChapters =
+    course?.subjects?.reduce((sum, s) => sum + (s.chapters?.length || 0), 0) || 0;
+  const completedCount = progress?.completedChapters?.length || 0;
+
+  /* Reusable Chapter List */
+  const ChapterList = () => (
+    <div className="space-y-2.5">
+      {course?.subjects?.map((subject, sIdx) => {
+        const isExpanded = Boolean(expandedSubjects[sIdx]);
+        const subjectChapters = subject.chapters || [];
+        const subjectDone = subjectChapters.filter((ch) =>
+          progress?.completedChapters?.includes(ch._id)
+        ).length;
+
+        return (
+          <div
+            key={subject._id || sIdx}
+            className="rounded-xl border border-slate-200 bg-white overflow-hidden"
+          >
+            <button
+              type="button"
+              onClick={() => toggleSubject(sIdx)}
+              className="w-full min-h-[50px] px-3.5 py-2.5 flex items-center justify-between gap-2 text-left bg-slate-50 hover:bg-slate-100 transition-colors"
+            >
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-slate-900 truncate">{subject.title}</p>
+                <p className="text-[11px] font-medium text-slate-500">
+                  {subjectDone}/{subjectChapters.length} done
+                </p>
+              </div>
+              {isExpanded ? (
+                <ChevronUp className="w-4 h-4 text-slate-500 flex-shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-slate-500 flex-shrink-0" />
+              )}
+            </button>
+
+            {isExpanded && (
+              <div className="divide-y divide-slate-100">
+                {subjectChapters.map((chapter, cIdx) => {
+                  const isActive = currentSubject === sIdx && currentChapter === cIdx;
+                  const isDone = progress?.completedChapters?.includes(chapter._id);
+                  const chQuestions = chapter.questionCount ?? chapter.questions?.length ?? 0;
+
+                  return (
+                    <button
+                      key={chapter._id || cIdx}
+                      type="button"
+                      onClick={() => handleChapterSelect(sIdx, cIdx)}
+                      className={`w-full min-h-[48px] px-3.5 py-2.5 flex items-center gap-3 text-left transition-colors ${
+                        isActive
+                          ? 'bg-indigo-50 text-indigo-900 border-l-[3px] border-indigo-600'
+                          : 'hover:bg-slate-50 text-slate-700'
+                      }`}
+                    >
+                      <CheckCircle2
+                        className={`w-4 h-4 flex-shrink-0 ${
+                          isDone
+                            ? 'text-emerald-500'
+                            : isActive
+                            ? 'text-indigo-500'
+                            : 'text-slate-300'
+                        }`}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p
+                          className={`text-sm leading-snug line-clamp-2 ${
+                            isActive ? 'font-semibold text-indigo-900' : 'font-medium text-slate-800'
+                          }`}
+                        >
+                          {cIdx + 1}. {chapter.title}
+                        </p>
+                        <div className="flex items-center gap-2 mt-0.5 text-[11px] text-slate-500">
+                          {(chapter.hasPdf || chapter.pdf) && <span>Notes</span>}
+                          {chQuestions > 0 && <span>{chQuestions} Qs</span>}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+
   return (
-    <div className="min-h-screen bg-gray-900">
-      {/* Header */}
+    <div className="min-h-[calc(100vh-56px)] lg:min-h-screen bg-slate-50 text-slate-900 pb-24 lg:pb-10">
+      {/* ==================== STICKY STUDY HEADER ==================== */}
       {!isFullscreen && (
-        <div className="bg-gray-900/95 backdrop-blur-xl border-b border-white/10 sticky top-14 lg:top-0 z-20">
-          <div className="max-w-7xl mx-auto px-3 sm:px-4 py-3 sm:py-4">
+        <header className="sticky top-14 lg:top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200">
+          <div className="max-w-7xl mx-auto px-3 sm:px-5 py-2.5 sm:py-3">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1">
+              <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
                 <button
+                  type="button"
                   onClick={() => navigate('/student/my-courses')}
                   aria-label="Back to my courses"
-                  className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center hover:bg-white/10 rounded-xl transition-colors flex-shrink-0"
+                  className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-700 hover:bg-slate-100 active:bg-slate-200 transition flex-shrink-0"
                 >
-                  <ArrowLeft className="w-5 h-5 text-white" />
+                  <ArrowLeft className="w-5 h-5" />
                 </button>
-                <div className="flex-1 min-w-0">
-                  <h1 className="text-base sm:text-lg lg:text-xl font-bold text-white truncate">{course?.title}</h1>
-                  <p className="text-gray-400 text-xs lg:text-sm truncate">
-                    {course?.subjects?.[currentSubject]?.title} - Chapter {currentChapter + 1}
+                <div className="min-w-0 flex-1">
+                  <h1 className="font-display text-sm sm:text-base lg:text-lg font-bold text-slate-900 truncate">
+                    {course?.title}
+                  </h1>
+                  <p className="text-[11px] sm:text-xs text-slate-500 truncate">
+                    {activeSubject?.title} &middot; Chapter {currentChapter + 1}
                   </p>
                 </div>
               </div>
+
+              {/* Right Controls */}
               <div className="flex items-center gap-2 flex-shrink-0">
-                {/* Mobile Menu Button */}
+                {/* Progress badge (desktop) */}
+                <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full bg-indigo-50 border border-indigo-100 text-xs font-semibold text-indigo-700">
+                  <span>{overallProgress}% complete</span>
+                  <span className="text-indigo-300">|</span>
+                  <span>
+                    {completedCount}/{totalChapters}
+                  </span>
+                </div>
+
+                {/* Reset button (desktop) */}
                 <button
-                  onClick={() => setShowMobileMenu(!showMobileMenu)}
-                  aria-label="Toggle chapters list"
-                  className="lg:hidden p-2 min-w-[40px] min-h-[40px] flex items-center justify-center bg-white/10 hover:bg-white/15 rounded-xl transition-colors"
+                  type="button"
+                  onClick={handleResetProgress}
+                  title="Reset progress"
+                  aria-label="Reset progress"
+                  className="hidden lg:flex w-9 h-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:text-red-600 hover:border-red-200 hover:bg-red-50 transition"
                 >
-                  <Menu className="w-5 h-5 text-white" />
+                  <RotateCcw className="w-4 h-4" />
                 </button>
-                {/* Desktop Progress */}
-                <div className="hidden lg:flex items-center gap-2">
-                  <div className="bg-gradient-to-r from-cyan-500/20 to-purple-500/20 px-4 py-2 rounded-full border border-cyan-500/30">
-                    <span className="text-cyan-400 text-sm font-medium">
-                      Progress: {Math.min(100, progress?.overallProgress || 0)}%
-                    </span>
-                  </div>
-                  <button
-                    onClick={async () => {
-                      if (window.confirm('Reset all progress for this course? This will clear all completed chapters and test results.')) {
-                        try {
-                          await progressService.resetCourseProgress(courseId);
-                          await fetchProgress();
-                          alert('Progress reset successfully!');
-                        } catch (error) {
-                          alert('Failed to reset progress');
-                        }
-                      }
-                    }}
-                    className="p-2 bg-red-500/20 hover:bg-red-500/30 rounded-lg border border-red-500/30 transition-colors"
-                    title="Reset Progress"
-                  >
-                    <RotateCcw className="w-4 h-4 text-red-400" />
-                  </button>
-                </div>
+
+                {/* Mobile Chapters Button */}
+                <button
+                  type="button"
+                  onClick={() => setShowMobileChapters(true)}
+                  className="lg:hidden inline-flex items-center gap-1.5 min-h-[40px] px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white text-xs font-semibold shadow-sm transition"
+                >
+                  <List className="w-4 h-4" />
+                  Chapters
+                </button>
               </div>
             </div>
           </div>
-        </div>
-      )}
 
-      {/* Mobile Menu Overlay */}
-      {showMobileMenu && !isFullscreen && (
-        <div className="lg:hidden fixed inset-0 z-30 bg-black/50 backdrop-blur-sm" onClick={() => setShowMobileMenu(false)}>
-          <div className="absolute right-0 top-0 h-full w-80 bg-gray-900 border-l border-white/10 p-6" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-6">
-              <h3 className="text-lg font-semibold text-white">Course Menu</h3>
-              <button
-                onClick={() => setShowMobileMenu(false)}
-                className="p-2 hover:bg-white/10 rounded-xl transition-colors"
-              >
-                <X className="w-5 h-5 text-white" />
-              </button>
-            </div>
-            
-            {/* Mobile Progress */}
-            <div className="bg-gradient-to-r from-cyan-500/20 to-purple-500/20 px-4 py-3 rounded-xl border border-cyan-500/30 mb-6">
-              <span className="text-cyan-400 text-sm font-medium">Progress: {Math.min(100, progress?.overallProgress || 0)}%</span>
-            </div>
-            
-            {/* Mobile Chapter List */}
-            <div className="space-y-2">
-              <h4 className="text-white font-medium mb-3 flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-cyan-400" />
-                Course Content
-              </h4>
-              {course?.subjects?.map((subject, subjectIndex) => (
-                <div key={subjectIndex} className="space-y-1">
-                  <button
-                    onClick={() => toggleSubject(subjectIndex)}
-                    className="w-full text-left p-2 bg-blue-500/20 rounded-lg border border-blue-500/30 hover:bg-blue-500/30 transition-all"
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-white font-medium text-sm">{subject.title}</span>
-                      {expandedSubjects[subjectIndex] ? (
-                        <ChevronUp className="w-4 h-4 text-blue-400" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4 text-blue-400" />
-                      )}
-                    </div>
-                  </button>
-                  {expandedSubjects[subjectIndex] && subject.chapters?.map((chapter, chapterIndex) => (
-                    <button
-                      key={chapterIndex}
-                      onClick={() => {
-                        handleChapterSelect(subjectIndex, chapterIndex);
-                        setShowMobileMenu(false);
-                      }}
-                      className={`w-full text-left p-2 ml-4 rounded-lg transition-all ${
-                        currentSubject === subjectIndex && currentChapter === chapterIndex
-                          ? 'bg-gradient-to-r from-cyan-500/20 to-purple-500/20 border border-cyan-500/30'
-                          : 'hover:bg-white/10'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex-1 min-w-0">
-                          <p className="text-gray-300 text-xs truncate">{chapter.title}</p>
-                        </div>
-                        <CheckCircle className={`w-3 h-3 ${
-                          progress?.completedChapters?.includes(chapter._id) ? 'text-green-400' : 'text-gray-500'
-                        }`} />
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              ))}
-            </div>
+          {/* Slim Live Progress Bar */}
+          <div className="h-1 w-full bg-slate-100">
+            <div
+              className="h-full bg-indigo-600 transition-all duration-500"
+              style={{ width: `${overallProgress}%` }}
+            />
           </div>
-        </div>
+        </header>
       )}
 
-      <div className="max-w-7xl mx-auto p-2 lg:p-6">
-        <div className="grid grid-cols-1 lg:grid-cols-4 gap-4 lg:gap-6">
-          {/* Desktop Sidebar - Chapter List */}
+      {/* ==================== MOBILE CHAPTERS DRAWER ==================== */}
+      <AnimatePresence>
+        {showMobileChapters && !isFullscreen && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setShowMobileChapters(false)}
+              className="lg:hidden fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-[2px]"
+            />
+            <motion.aside
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ type: 'tween', duration: 0.25 }}
+              className="lg:hidden fixed inset-x-0 bottom-0 z-50 max-h-[82vh] bg-white rounded-t-3xl shadow-2xl flex flex-col"
+            >
+              {/* Drag handle */}
+              <div className="flex justify-center pt-2.5 pb-1">
+                <div className="w-10 h-1 rounded-full bg-slate-300" />
+              </div>
+
+              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
+                <div>
+                  <h2 className="font-display text-base font-bold text-slate-900">Chapters</h2>
+                  <p className="text-xs text-slate-500">
+                    {completedCount} of {totalChapters} completed ({overallProgress}%)
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowMobileChapters(false)}
+                  aria-label="Close chapters"
+                  className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-4 overflow-y-auto flex-1">
+                <ChapterList />
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMobileChapters(false);
+                    handleResetProgress();
+                  }}
+                  className="mt-5 w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-red-200 bg-red-50 text-red-700 text-xs font-semibold flex items-center justify-center gap-2"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Reset Course Progress
+                </button>
+              </div>
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
+
+      {/* ==================== MAIN CONTENT ==================== */}
+      <div className="max-w-7xl mx-auto px-3 sm:px-5 pt-4 lg:pt-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6">
+          {/* Desktop Chapters Sidebar */}
           {!isFullscreen && (
-            <div className="hidden lg:block lg:col-span-1">
-              <div className="bg-white/5 backdrop-blur-xl rounded-2xl p-6 border border-white/10 sticky top-24">
-                <h3 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
-                  <BookOpen className="w-5 h-5 text-cyan-400" />
-                  Course Content
-                </h3>
-                <div className="space-y-2">
-                  {course?.subjects?.map((subject, subjectIndex) => (
-                    <div key={subjectIndex} className="space-y-1">
-                      <button
-                        onClick={() => toggleSubject(subjectIndex)}
-                        className="w-full text-left p-3 bg-blue-500/20 rounded-xl border border-blue-500/30 hover:bg-blue-500/30 transition-all"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-white font-medium">{subject.title}</span>
-                          {expandedSubjects[subjectIndex] ? (
-                            <ChevronUp className="w-4 h-4 text-blue-400" />
-                          ) : (
-                            <ChevronDown className="w-4 h-4 text-blue-400" />
-                          )}
-                        </div>
-                      </button>
-                      {expandedSubjects[subjectIndex] && subject.chapters?.map((chapter, chapterIndex) => (
-                        <button
-                          key={chapterIndex}
-                          onClick={() => handleChapterSelect(subjectIndex, chapterIndex)}
-                          className={`w-full text-left p-2 ml-4 rounded-lg transition-all ${
-                            currentSubject === subjectIndex && currentChapter === chapterIndex
-                              ? 'bg-gradient-to-r from-cyan-500/20 to-purple-500/20 border border-cyan-500/30'
-                              : 'hover:bg-white/10'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <p className="text-gray-300 text-sm">{chapter.title}</p>
-                            </div>
-                            <CheckCircle className={`w-4 h-4 ${
-                              progress?.completedChapters?.includes(chapter._id) ? 'text-green-400' : 'text-gray-500'
-                            }`} />
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  ))}
+            <aside className="hidden lg:block lg:col-span-4 xl:col-span-3">
+              <div className="sticky top-[88px] max-h-[calc(100vh-110px)] overflow-y-auto pr-1">
+                <div className="flex items-center gap-2 mb-3 px-1">
+                  <BookOpen className="w-4 h-4 text-indigo-600" />
+                  <h2 className="font-display text-sm font-bold uppercase tracking-wider text-slate-700">
+                    Course Content
+                  </h2>
                 </div>
+                <ChapterList />
               </div>
-            </div>
+            </aside>
           )}
 
-          {/* Main Content */}
-          <div className={isFullscreen ? 'col-span-full' : 'col-span-1 lg:col-span-3'}>
-            {course?.subjects?.[currentSubject]?.chapters?.[currentChapter] && (
+          {/* Study Workspace */}
+          <main className={isFullscreen ? 'col-span-full' : 'col-span-1 lg:col-span-8 xl:col-span-9'}>
+            {activeChapter && (
               <motion.div
                 key={`${currentSubject}-${currentChapter}`}
-                initial={{ opacity: 0, y: 20 }}
+                initial={{ opacity: 0, y: 12 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="space-y-6"
+                transition={{ duration: 0.25 }}
+                className="space-y-4 sm:space-y-5"
               >
-                {/* Chapter Header */}
-                <div className="bg-white/5 backdrop-blur-xl rounded-2xl p-6 border border-white/10">
-                  <h2 className="text-2xl font-bold text-white mb-2">
-                    {course.subjects[currentSubject].title}: {course.subjects[currentSubject].chapters[currentChapter].title}
-                  </h2>
-                  <p className="text-gray-300">{course.subjects[currentSubject].chapters[currentChapter].description}</p>
-                </div>
-
-                {/* PDF Viewer */}
-                <div className={`bg-white/5 backdrop-blur-xl rounded-2xl border border-white/10 transition-all duration-300 ${
-                  isFullscreen ? 'fixed inset-4 z-50 p-6' : 'p-6'
-                }`}>
-                  <div className="flex items-center justify-between mb-4">
-                    <div className="flex items-center gap-2">
-                      <FileText className="w-5 h-5 text-cyan-400" />
-                      <h3 className="text-lg font-semibold text-white">Study Material</h3>
-                    </div>
-                    
-                    {course.subjects[currentSubject].chapters[currentChapter].pdf && (
-                      <div className="flex items-center gap-2 flex-wrap">
-                        {/* View Mode Toggle - Hidden on mobile */}
-                        <div className="hidden lg:flex bg-gray-700 rounded-lg p-1">
-                          <button
-                            onClick={() => setViewMode('desktop')}
-                            className={`px-3 py-1 rounded text-xs font-medium transition-all ${
-                              viewMode === 'desktop' ? 'bg-cyan-500 text-white' : 'text-gray-400 hover:text-white'
-                            }`}
-                          >
-                            <Monitor className="w-3 h-3" />
-                          </button>
-                          <button
-                            onClick={() => setViewMode('mobile')}
-                            className={`px-3 py-1 rounded text-xs font-medium transition-all ${
-                              viewMode === 'mobile' ? 'bg-cyan-500 text-white' : 'text-gray-400 hover:text-white'
-                            }`}
-                          >
-                            <Smartphone className="w-3 h-3" />
-                          </button>
+                {/* Chapter Info Card */}
+                {!isFullscreen && (
+                  <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 sm:p-5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 mb-1.5">
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-semibold">
+                            {activeSubject?.title}
+                          </span>
+                          <span className="text-[11px] font-medium text-slate-400">
+                            Chapter {currentChapter + 1} of {activeSubject?.chapters?.length || 0}
+                          </span>
                         </div>
-                        
-                        {/* Fullscreen Toggle */}
-                        <button
-                          onClick={() => setIsFullscreen(!isFullscreen)}
-                          className="p-2 bg-gray-700 hover:bg-gray-600 rounded-lg transition-colors"
-                          title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-                        >
-                          {isFullscreen ? (
-                            <Minimize2 className="w-4 h-4 text-white" />
-                          ) : (
-                            <Maximize2 className="w-4 h-4 text-white" />
-                          )}
-                        </button>
+                        <h2 className="font-display text-lg sm:text-2xl font-extrabold text-slate-900 leading-snug">
+                          {activeChapter.title}
+                        </h2>
+                        {activeChapter.description && (
+                          <p className="text-xs sm:text-sm text-slate-600 mt-1 leading-relaxed">
+                            {activeChapter.description}
+                          </p>
+                        )}
                       </div>
+
+                      {questionCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleStartMockTest}
+                          className="hidden sm:inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm whitespace-nowrap flex-shrink-0 transition"
+                        >
+                          <PlayCircle className="w-4 h-4" />
+                          Take Quiz ({questionCount})
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Mobile Notes / Quiz Tab Switcher (easy one-tap switching!) */}
+                {!isFullscreen && (
+                  <div className="lg:hidden grid grid-cols-2 p-1 rounded-xl bg-slate-200/80">
+                    <button
+                      type="button"
+                      onClick={() => setMobileTab('notes')}
+                      className={`min-h-[44px] rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition ${
+                        mobileTab === 'notes'
+                          ? 'bg-white text-indigo-700 shadow-sm'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      <FileText className="w-4 h-4" />
+                      Study Notes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMobileTab('quiz')}
+                      className={`min-h-[44px] rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition ${
+                        mobileTab === 'quiz'
+                          ? 'bg-white text-indigo-700 shadow-sm'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      <HelpCircle className="w-4 h-4" />
+                      Mock Test {questionCount > 0 ? `(${questionCount})` : ''}
+                    </button>
+                  </div>
+                )}
+
+                {/* PDF Study Material Card */}
+                <div
+                  className={`${
+                    mobileTab === 'notes' || isFullscreen ? 'block' : 'hidden lg:block'
+                  } ${
+                    isFullscreen
+                      ? 'fixed inset-0 z-50 bg-white flex flex-col'
+                      : 'bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden'
+                  }`}
+                >
+                  <div className="px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-white flex-shrink-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileText className="w-4 h-4 text-indigo-600 flex-shrink-0" />
+                      <h3 className="font-display text-sm sm:text-base font-bold text-slate-900 truncate">
+                        {isFullscreen ? activeChapter.title : 'Study Material (PDF)'}
+                      </h3>
+                    </div>
+
+                    {hasPdf && (
+                      <button
+                        type="button"
+                        onClick={() => setIsFullscreen((v) => !v)}
+                        aria-label={isFullscreen ? 'Exit fullscreen' : 'Open fullscreen'}
+                        className="inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition flex-shrink-0"
+                      >
+                        {isFullscreen ? (
+                          <>
+                            <Minimize2 className="w-3.5 h-3.5" />
+                            <span>Exit</span>
+                          </>
+                        ) : (
+                          <>
+                            <Maximize2 className="w-3.5 h-3.5" />
+                            <span>Fullscreen</span>
+                          </>
+                        )}
+                      </button>
                     )}
                   </div>
-                  
-                  {course.subjects[currentSubject].chapters[currentChapter].pdf ? (
-                    <div>
+
+                  {hasPdf ? (
+                    <div className={isFullscreen ? 'flex-1 flex flex-col min-h-0' : ''}>
                       <SecurePDFViewer
-                        pdfUrl={`${API_BASE_URL}/api/protected/pdf-viewer/${courseId}/${currentSubject}/${currentChapter}?token=${localStorage.getItem('token')}`}
-                        className={isFullscreen ? 'h-[calc(100vh-80px)]' : 'h-[calc(100vh-200px)] lg:min-h-[400px]'}
+                        pdfUrl={`${API_BASE_URL}/api/protected/pdf-viewer/${courseId}/${currentSubject}/${currentChapter}`}
+                        className={
+                          isFullscreen
+                            ? 'flex-1 min-h-0 rounded-none border-0'
+                            : 'h-[62vh] sm:h-[68vh] lg:h-[72vh] rounded-none border-0'
+                        }
                         courseId={courseId}
-                        chapterId={course.subjects[currentSubject].chapters[currentChapter]._id}
+                        chapterId={activeChapter._id}
                       />
-                      <div className="p-2 lg:p-4 bg-gray-900/50 backdrop-blur-sm">
-                        <div className="flex items-center justify-between">
-                          <p className="text-gray-400 text-xs flex items-center gap-1">
-                            <Lock className="w-3 h-3" />
-                            <span className="hidden sm:inline">Protected content - </span>View only
-                          </p>
-                          <div className="flex items-center gap-3 text-xs text-gray-500">
-                            <span>Chapter {currentChapter + 1}/{course.subjects[currentSubject].chapters.length}</span>
-                          </div>
-                        </div>
+                      <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-[11px] text-slate-500">
+                        <span className="inline-flex items-center gap-1">
+                          <Lock className="w-3 h-3" />
+                          Protected view-only notes
+                        </span>
+                        <span className="font-medium">
+                          Ch {currentChapter + 1}/{activeSubject?.chapters?.length || 0}
+                        </span>
                       </div>
                     </div>
                   ) : (
-                    <div className="bg-gray-800 rounded-xl p-6 lg:p-8 text-center min-h-[300px] lg:min-h-[400px] flex items-center justify-center">
-                      <div>
-                        <FileText className="w-12 h-12 lg:w-16 lg:h-16 text-gray-500 mx-auto mb-4" />
-                        <p className="text-gray-400 text-sm lg:text-base">No study material available for this chapter</p>
+                    <div className="py-16 px-6 text-center bg-slate-50">
+                      <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 flex items-center justify-center mx-auto mb-3 text-slate-400">
+                        <FileText className="w-6 h-6" />
                       </div>
+                      <p className="font-semibold text-slate-700 text-sm">
+                        No PDF notes for this chapter yet
+                      </p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        {questionCount > 0
+                          ? 'You can still practice the chapter mock test below!'
+                          : 'Check back soon for study material.'}
+                      </p>
                     </div>
                   )}
                 </div>
 
-                {/* Mock Test Section */}
-                <div className="bg-white/5 backdrop-blur-xl rounded-2xl p-4 lg:p-6 border border-white/10">
-                  <div className="flex items-center gap-2 mb-4">
-                    <HelpCircle className="w-5 h-5 text-purple-400" />
-                    <h3 className="text-lg font-semibold text-white">Chapter Mock Test</h3>
-                  </div>
-                  
-                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                    <div className="flex-1">
-                      <p className="text-gray-300 mb-2 text-sm lg:text-base">
-                        Test your knowledge with {course.subjects[currentSubject].chapters[currentChapter].questions?.length || 0} questions
-                      </p>
-                      <p className="text-gray-400 text-xs lg:text-sm">
-                        Complete the reading material before attempting the test
-                      </p>
-                    </div>
-                    <button
-                      onClick={handleStartMockTest}
-                      className="w-full lg:w-auto px-6 py-3 bg-gradient-to-r from-purple-500 to-pink-500 text-white font-semibold rounded-xl hover:from-purple-600 hover:to-pink-600 transition-all duration-300 flex items-center justify-center gap-2"
-                    >
-                      <HelpCircle className="w-4 h-4" />
-                      Start Test
-                    </button>
-                  </div>
-                </div>
-
-                {/* Navigation */}
+                {/* Chapter Mock Test Card */}
                 {!isFullscreen && (
-                  <div className="flex flex-col lg:flex-row gap-3 lg:justify-between">
+                  <div
+                    className={`${
+                      mobileTab === 'quiz' ? 'block' : 'hidden lg:block'
+                    } bg-gradient-to-br from-indigo-600 to-violet-600 rounded-2xl p-5 sm:p-6 text-white shadow-md shadow-indigo-600/15`}
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div>
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 text-xs font-semibold mb-2.5">
+                          <HelpCircle className="w-3.5 h-3.5" />
+                          Chapter Practice Quiz
+                        </div>
+                        <h3 className="font-display text-lg sm:text-xl font-extrabold">
+                          {questionCount > 0
+                            ? `Ready to test your knowledge?`
+                            : 'No questions added yet'}
+                        </h3>
+                        <p className="text-sm text-indigo-100 mt-1">
+                          {questionCount > 0
+                            ? `Practice ${questionCount} ${
+                                questionCount === 1 ? 'question' : 'questions'
+                              }${testDurationLabel ? ` (${testDurationLabel})` : ''} with instant explanations & class rank.`
+                            : 'Quiz questions for this chapter will appear here once added.'}
+                        </p>
+                      </div>
+
+                      {questionCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleStartMockTest}
+                          className="w-full sm:w-auto min-h-[48px] px-6 py-3 rounded-xl bg-white hover:bg-indigo-50 active:scale-[0.98] text-indigo-700 text-sm font-bold flex items-center justify-center gap-2 shadow-sm whitespace-nowrap transition"
+                        >
+                          <PlayCircle className="w-5 h-5" />
+                          Start Mock Test
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Desktop Prev / Next Chapter Row */}
+                {!isFullscreen && (
+                  <div className="hidden lg:flex items-center justify-between gap-4 pt-1">
                     <button
-                      onClick={() => {
-                        if (currentChapter > 0) {
-                          setCurrentChapter(currentChapter - 1);
-                        } else if (currentSubject > 0) {
-                          setCurrentSubject(currentSubject - 1);
-                          setCurrentChapter(course.subjects[currentSubject - 1].chapters.length - 1);
-                        }
-                      }}
-                      disabled={currentSubject === 0 && currentChapter === 0}
-                      className="w-full lg:w-auto px-6 py-3 bg-white/10 text-white font-semibold rounded-xl disabled:opacity-50 disabled:cursor-not-allowed hover:bg-white/20 transition-all flex items-center justify-center gap-2"
+                      type="button"
+                      onClick={handlePrevChapter}
+                      disabled={isFirstChapter}
+                      className="min-h-[44px] px-5 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed transition"
                     >
                       <ArrowLeft className="w-4 h-4" />
                       Previous Chapter
                     </button>
                     <button
-                      onClick={() => {
-                        if (currentChapter < course.subjects[currentSubject].chapters.length - 1) {
-                          setCurrentChapter(currentChapter + 1);
-                        } else if (currentSubject < course.subjects.length - 1) {
-                          setCurrentSubject(currentSubject + 1);
-                          setCurrentChapter(0);
-                        }
-                      }}
-                      disabled={currentSubject === course.subjects.length - 1 && currentChapter === course.subjects[currentSubject].chapters.length - 1}
-                      className="w-full lg:w-auto px-6 py-3 bg-gradient-to-r from-cyan-500 to-purple-500 text-white font-semibold rounded-xl disabled:opacity-50 disabled:cursor-not-allowed hover:from-cyan-600 hover:to-purple-600 transition-all flex items-center justify-center gap-2"
+                      type="button"
+                      onClick={handleNextChapter}
+                      disabled={isLastChapter}
+                      className="min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-indigo-600 text-white text-sm font-semibold flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed transition"
                     >
                       Next Chapter
                       <ArrowRight className="w-4 h-4" />
@@ -501,9 +674,42 @@ function CourseLearning() {
                 )}
               </motion.div>
             )}
-          </div>
+          </main>
         </div>
       </div>
+
+      {/* ==================== MOBILE STICKY BOTTOM CHAPTER NAV ==================== */}
+      {!isFullscreen && activeChapter && (
+        <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 py-2.5 shadow-[0_-4px_16px_rgba(15,23,42,0.06)]">
+          <div className="flex items-center gap-2.5 max-w-lg mx-auto">
+            <button
+              type="button"
+              onClick={handlePrevChapter}
+              disabled={isFirstChapter}
+              className="flex-1 min-h-[46px] px-3 rounded-xl border border-slate-300 bg-white active:bg-slate-100 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed transition"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              Prev
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowMobileChapters(true)}
+              className="min-h-[46px] px-3.5 rounded-xl bg-slate-100 active:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center justify-center gap-1 whitespace-nowrap"
+            >
+              {currentChapter + 1}/{activeSubject?.chapters?.length || 0}
+            </button>
+            <button
+              type="button"
+              onClick={handleNextChapter}
+              disabled={isLastChapter}
+              className="flex-1 min-h-[46px] px-3 rounded-xl bg-indigo-600 active:bg-indigo-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed transition"
+            >
+              Next
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

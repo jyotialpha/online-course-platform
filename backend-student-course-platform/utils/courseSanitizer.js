@@ -25,6 +25,7 @@ const sanitizeCourseForPublic = (course) => {
             title: chapter.title,
             description: chapter.description,
             hasPdf: Boolean(chapter.pdf),
+            testDuration: Number(chapter.testDuration) > 0 ? Number(chapter.testDuration) : 30,
             questionCount: Array.isArray(chapter.questions) ? chapter.questions.length : 0
           }))
         : []
@@ -45,6 +46,7 @@ const sanitizeChapterForEnrolledStudent = (chapter) => {
     title: obj.title,
     description: obj.description,
     hasPdf: Boolean(obj.pdf),
+    testDuration: Number(obj.testDuration) > 0 ? Number(obj.testDuration) : 30,
     questionCount: Array.isArray(obj.questions) ? obj.questions.length : 0,
     questions: Array.isArray(obj.questions)
       ? obj.questions.map((q) => ({

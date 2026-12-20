@@ -113,6 +113,41 @@ class ProgressService {
       throw error;
     }
   }
+
+  async getChapterRanking(courseId, chapterId) {
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(
+        `${API_BASE_URL}/api/student/mocktest/ranking/${courseId}/${chapterId}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      if (!response.ok) {
+        throw new Error('Failed to fetch ranking');
+      }
+      return await response.json();
+    } catch (error) {
+      console.error('Error fetching ranking:', error);
+      throw error;
+    }
+  }
+
+  async getCertificateData(courseId, chapterId) {
+    try {
+      const token = localStorage.getItem('token');
+      const response = await fetch(
+        `${API_BASE_URL}/api/student/mocktest/certificate/${courseId}/${chapterId}`,
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.message || 'Failed to generate certificate');
+      }
+      return data;
+    } catch (error) {
+      console.error('Error fetching certificate:', error);
+      throw error;
+    }
+  }
 }
 
 export default new ProgressService();

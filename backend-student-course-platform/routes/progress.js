@@ -1,9 +1,142 @@
 const express = require('express');
+const mongoose = require('mongoose');
 const User = require('../models/User');
 const Course = require('../models/Course');
 const { authenticateToken, restrictTo } = require('../middleware/auth');
 
 const router = express.Router();
+
+const ORGANIZATION_NAME = 'linnetclasses';
+
+const getBestAttempt = (attempts) => {
+  if (!attempts || attempts.length === 0) return null;
+  return attempts.reduce((best, curr) => {
+    if (!best) return curr;
+    if (curr.score !== best.score) return curr.score > best.score ? curr : best;
+    const currTime = Number(curr.timeSpent) || 0;
+    const bestTime = Number(best.timeSpent) || 0;
+    if (currTime !== bestTime) return currTime < bestTime ? curr : best;
+    return new Date(curr.completedAt) < new Date(best.completedAt) ? curr : best;
+  }, null);
+};
+
+const computeChapterRanking = async (courseId, chapterId, currentUserId) => {
+  const courseIdStr = courseId.toString();
+  const chapterIdStr = chapterId.toString();
+  const currentUserIdStr = currentUserId.toString();
+  const courseObjectId = mongoose.Types.ObjectId.isValid(courseIdStr)
+    ? new mongoose.Types.ObjectId(courseIdStr)
+    : courseIdStr;
+
+  const enrolledStudents = await User.find({
+    role: 'student',
+    'enrolledCourses.courseId': courseObjectId
+  })
+    .select('googleProfile.name username testResults')
+    .lean();
+
+  const totalEnrolled = enrolledStudents.length;
+  const entries = [];
+  let currentUserAttempts = [];
+
+  for (const student of enrolledStudents) {
+    const attempts = (student.testResults || []).filter(
+      (r) =>
+        r.courseId &&
+        r.chapterId &&
+        r.courseId.toString() === courseIdStr &&
+        r.chapterId.toString() === chapterIdStr
+    );
+
+    const isCurrentUser = student._id.toString() === currentUserIdStr;
+    if (isCurrentUser) {
+      currentUserAttempts = attempts;
+    }
+
+    if (attempts.length > 0) {
+      const best = getBestAttempt(attempts);
+      const displayName = student.googleProfile?.name || student.username || 'Student';
+      entries.push({
+        userId: student._id.toString(),
+        name: displayName,
+        bestScore: best.score,
+        correctAnswers: best.correctAnswers,
+        totalQuestions: best.totalQuestions,
+        timeSpent: Number(best.timeSpent) || 0,
+        completedAt: best.completedAt,
+        attempts: attempts.length,
+        isCurrentUser
+      });
+    }
+  }
+
+  // Sort: highest bestScore, then fastest timeSpent, then earliest completion
+  entries.sort((a, b) => {
+    if (b.bestScore !== a.bestScore) return b.bestScore - a.bestScore;
+    if (a.timeSpent !== b.timeSpent) return a.timeSpent - b.timeSpent;
+    return new Date(a.completedAt) - new Date(b.completedAt);
+  });
+
+  const ranked = entries.map((entry, idx) => ({
+    ...entry,
+    rank: idx + 1
+  }));
+
+  const currentEntry = ranked.find((e) => e.isCurrentUser) || null;
+  const bestCurrentAttempt = getBestAttempt(currentUserAttempts);
+
+  // Build attempt history (newest first) with attemptNumber and isBest flag
+  const chronological = [...currentUserAttempts].sort(
+    (a, b) => new Date(a.completedAt) - new Date(b.completedAt)
+  );
+  const attemptHistory = chronological
+    .map((attempt, idx) => ({
+      _id: attempt._id,
+      attemptNumber: attempt.attemptNumber || idx + 1,
+      score: attempt.score,
+      correctAnswers: attempt.correctAnswers,
+      totalQuestions: attempt.totalQuestions,
+      timeSpent: Number(attempt.timeSpent) || 0,
+      completedAt: attempt.completedAt,
+      isBest:
+        bestCurrentAttempt &&
+        attempt._id &&
+        bestCurrentAttempt._id &&
+        attempt._id.toString() === bestCurrentAttempt._id.toString()
+    }))
+    .reverse();
+
+  // Public leaderboard (no userId or private email exposed)
+  const leaderboard = ranked.slice(0, 10).map((e) => ({
+    rank: e.rank,
+    name: e.name,
+    bestScore: e.bestScore,
+    correctAnswers: e.correctAnswers,
+    totalQuestions: e.totalQuestions,
+    timeSpent: e.timeSpent,
+    attempts: e.attempts,
+    isCurrentUser: e.isCurrentUser
+  }));
+
+  return {
+    rank: currentEntry ? currentEntry.rank : null,
+    totalParticipants: ranked.length,
+    totalEnrolled,
+    bestScore: bestCurrentAttempt ? bestCurrentAttempt.score : null,
+    bestAttempt: bestCurrentAttempt
+      ? {
+          score: bestCurrentAttempt.score,
+          correctAnswers: bestCurrentAttempt.correctAnswers,
+          totalQuestions: bestCurrentAttempt.totalQuestions,
+          timeSpent: Number(bestCurrentAttempt.timeSpent) || 0,
+          completedAt: bestCurrentAttempt.completedAt
+        }
+      : null,
+    attemptsCount: currentUserAttempts.length,
+    attemptHistory,
+    leaderboard
+  };
+};
 
 // Test route (protected)
 router.get('/test', authenticateToken, restrictTo('student', 'admin'), (req, res) => {
@@ -200,10 +333,16 @@ router.post('/progress/test-result', authenticateToken, restrictTo('student'), a
 
     const totalQuestions = chapter.questions.length;
     const score = Math.round((correctCount / totalQuestions) * 100);
+    const chapterIdStr = chapter._id.toString();
+
+    // Snapshot ranking BEFORE saving this attempt to measure score/rank improvement
+    const previousRanking = await computeChapterRanking(courseId, chapterIdStr, userId);
+    const attemptNumber = previousRanking.attemptsCount + 1;
 
     const testResult = {
       courseId,
-      chapterId: chapter._id.toString(),
+      chapterId: chapterIdStr,
+      attemptNumber,
       score,
       totalQuestions,
       correctAnswers: correctCount,
@@ -215,15 +354,157 @@ router.post('/progress/test-result', authenticateToken, restrictTo('student'), a
     user.testResults.push(testResult);
     await user.save();
 
+    // Recompute authoritative ranking across all enrolled students
+    const ranking = await computeChapterRanking(courseId, chapterIdStr, userId);
+
+    const improvement = {
+      isFirstAttempt: attemptNumber === 1,
+      previousBestScore: previousRanking.bestScore,
+      previousRank: previousRanking.rank,
+      scoreImproved:
+        previousRanking.bestScore !== null && score > previousRanking.bestScore,
+      rankImproved:
+        previousRanking.rank !== null &&
+        ranking.rank !== null &&
+        ranking.rank < previousRanking.rank,
+      newBestScore:
+        previousRanking.bestScore === null || score > previousRanking.bestScore
+    };
+
     res.json({
       success: true,
       data: {
         testResult,
-        review
+        review,
+        ranking,
+        improvement,
+        organization: ORGANIZATION_NAME
       }
     });
   } catch (error) {
     console.error('Error saving test result:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// Get enrolled-student ranking, leaderboard, and attempt history for a chapter mock test
+router.get('/mocktest/ranking/:courseId/:chapterId', authenticateToken, restrictTo('student'), async (req, res) => {
+  try {
+    const { courseId, chapterId } = req.params;
+    const userId = req.user.id;
+
+    const user = await User.findById(userId).select('enrolledCourses').lean();
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    const isEnrolled = user.enrolledCourses.some(
+      (c) => c.courseId && c.courseId.toString() === courseId
+    );
+    if (!isEnrolled) {
+      return res.status(403).json({ success: false, message: 'Course not enrolled' });
+    }
+
+    const course = await Course.findById(courseId).select('isDeleted status').lean();
+    if (!course || course.isDeleted || course.status === 'deleted') {
+      return res.status(410).json({ success: false, message: 'Course has been removed' });
+    }
+
+    const ranking = await computeChapterRanking(courseId, chapterId, userId);
+
+    res.json({
+      success: true,
+      data: {
+        ranking,
+        organization: ORGANIZATION_NAME
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching chapter ranking:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// Get server-verified certificate metadata for a completed chapter mock test
+router.get('/mocktest/certificate/:courseId/:chapterId', authenticateToken, restrictTo('student'), async (req, res) => {
+  try {
+    const { courseId, chapterId } = req.params;
+    const userId = req.user.id;
+
+    const user = await User.findById(userId)
+      .select('googleProfile.name username enrolledCourses')
+      .lean();
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    const isEnrolled = user.enrolledCourses.some(
+      (c) => c.courseId && c.courseId.toString() === courseId
+    );
+    if (!isEnrolled) {
+      return res.status(403).json({ success: false, message: 'Course not enrolled' });
+    }
+
+    const course = await Course.findById(courseId).lean();
+    if (!course || course.isDeleted || course.status === 'deleted') {
+      return res.status(410).json({ success: false, message: 'Course has been removed' });
+    }
+
+    let chapter = null;
+    let subjectTitle = '';
+    if (Array.isArray(course.subjects)) {
+      for (const subject of course.subjects) {
+        const found = subject.chapters?.find(
+          (ch) => ch._id && ch._id.toString() === chapterId.toString()
+        );
+        if (found) {
+          chapter = found;
+          subjectTitle = subject.title || '';
+          break;
+        }
+      }
+    }
+
+    if (!chapter) {
+      return res.status(404).json({ success: false, message: 'Chapter not found' });
+    }
+
+    const ranking = await computeChapterRanking(courseId, chapterId, userId);
+    if (!ranking.bestAttempt) {
+      return res.status(400).json({
+        success: false,
+        message: 'Complete at least one mock test attempt to generate a certificate'
+      });
+    }
+
+    const certificateId = `LC-${courseId.toString().slice(-4)}-${chapterId
+      .toString()
+      .slice(-4)}-${userId.toString().slice(-6)}`.toUpperCase();
+
+    res.json({
+      success: true,
+      data: {
+        certificate: {
+          certificateId,
+          organization: ORGANIZATION_NAME,
+          certificateType: ranking.bestScore >= 60 ? 'achievement' : 'participation',
+          studentName: user.googleProfile?.name || user.username || 'Student',
+          courseTitle: course.title,
+          subjectTitle,
+          chapterTitle: chapter.title,
+          bestScore: ranking.bestScore,
+          correctAnswers: ranking.bestAttempt.correctAnswers,
+          totalQuestions: ranking.bestAttempt.totalQuestions,
+          rank: ranking.rank,
+          totalParticipants: ranking.totalParticipants,
+          totalEnrolled: ranking.totalEnrolled,
+          attemptsCount: ranking.attemptsCount,
+          issuedAt: ranking.bestAttempt.completedAt || new Date()
+        }
+      }
+    });
+  } catch (error) {
+    console.error('Error generating certificate data:', error);
     res.status(500).json({ success: false, message: 'Server error' });
   }
 });
@@ -245,6 +526,10 @@ router.get('/progress/:courseId', authenticateToken, restrictTo('student'), asyn
 
     if (!enrolledCourse) {
       return res.status(404).json({ success: false, message: 'Course not enrolled' });
+    }
+
+    if (enrolledCourse.courseId.isDeleted === true || enrolledCourse.courseId.status === 'deleted') {
+      return res.status(410).json({ success: false, message: 'Course has been removed' });
     }
 
     // Get test results for this course
@@ -347,74 +632,68 @@ router.get('/analytics', authenticateToken, restrictTo('student'), async (req, r
       test => test.completedAt >= dateFilter
     );
 
-    // Calculate analytics (exclude deleted courses from active counts)
+    // Calculate analytics (exclude deleted courses completely)
     const activeCourses = user.enrolledCourses.filter(
-      course => course.courseId && !course.courseId.isDeleted
+      enrollment =>
+        enrollment.courseId &&
+        enrollment.courseId._id &&
+        enrollment.courseId.isDeleted !== true &&
+        enrollment.courseId.status !== 'deleted'
     );
+    const activeCourseIds = new Set(activeCourses.map(e => e.courseId._id.toString()));
     const totalCourses = activeCourses.length;
     const completedCourses = activeCourses.filter(
       course => course.progress && course.progress.overallProgress === 100
     ).length;
 
-    const totalTestsTaken = filteredTests.length;
+    const visibleFilteredTests = filteredTests.filter(
+      test => test.courseId && activeCourseIds.has(test.courseId.toString())
+    );
+    const totalTestsTaken = visibleFilteredTests.length;
     const averageScore = totalTestsTaken > 0 
-      ? Math.round(filteredTests.reduce((sum, test) => sum + test.score, 0) / totalTestsTaken)
+      ? Math.round(visibleFilteredTests.reduce((sum, test) => sum + test.score, 0) / totalTestsTaken)
       : 0;
 
-    const totalTimeSpent = user.enrolledCourses
-      .filter(course => course.courseId)
+    const totalTimeSpent = activeCourses
       .reduce((total, course) => total + (course.progress?.timeSpent || 0), 0);
 
-    // Recent activity (last 7 days)
+    // Recent activity (last 7 days, active courses only)
     const sevenDaysAgo = new Date();
     sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
     
     const recentTests = user.testResults.filter(
-      test => test.completedAt >= sevenDaysAgo
+      test =>
+        test.completedAt >= sevenDaysAgo &&
+        test.courseId &&
+        activeCourseIds.has(test.courseId.toString())
     ).length;
 
-    // Performance by course (filtered by time range)
-    const coursePerformance = user.enrolledCourses
-      .map(enrollment => {
-        // Handle deleted courses
-        if (!enrollment.courseId || !enrollment.courseId._id) {
-          return {
-            courseId: 'deleted',
-            courseName: 'Course Deleted',
-            courseStatus: 'deleted',
-            progress: enrollment.progress?.overallProgress || 0,
-            testsCompleted: 0,
-            averageScore: 0,
-            timeSpent: enrollment.progress?.timeSpent || 0
-          };
-        }
-        
-        const courseTests = filteredTests.filter(
-          test => test.courseId.toString() === enrollment.courseId._id.toString()
-        );
-        
-        const avgScore = courseTests.length > 0
-          ? Math.round(courseTests.reduce((sum, test) => sum + test.score, 0) / courseTests.length)
-          : 0;
+    // Performance by course (active/non-deleted courses only, filtered by time range)
+    const coursePerformance = activeCourses.map(enrollment => {
+      const courseTests = visibleFilteredTests.filter(
+        test => test.courseId.toString() === enrollment.courseId._id.toString()
+      );
+      
+      const avgScore = courseTests.length > 0
+        ? Math.round(courseTests.reduce((sum, test) => sum + test.score, 0) / courseTests.length)
+        : 0;
 
-        // Determine course status
-        let courseStatus = 'active';
-        if (enrollment.courseId.isDeleted) {
-          courseStatus = 'deleted';
-        } else if (enrollment.courseId.expiresAt && enrollment.courseId.expiresAt <= new Date()) {
-          courseStatus = 'expired';
-        }
+      // Determine course status
+      let courseStatus = 'active';
+      if (enrollment.courseId.expiresAt && enrollment.courseId.expiresAt <= new Date()) {
+        courseStatus = 'expired';
+      }
 
-        return {
-          courseId: enrollment.courseId._id,
-          courseName: enrollment.courseId.title,
-          courseStatus,
-          progress: Math.min(100, enrollment.progress?.overallProgress || 0),
-          testsCompleted: courseTests.length,
-          averageScore: avgScore,
-          timeSpent: enrollment.progress?.timeSpent || 0
-        };
-      });
+      return {
+        courseId: enrollment.courseId._id,
+        courseName: enrollment.courseId.title,
+        courseStatus,
+        progress: Math.min(100, enrollment.progress?.overallProgress || 0),
+        testsCompleted: courseTests.length,
+        averageScore: avgScore,
+        timeSpent: enrollment.progress?.timeSpent || 0
+      };
+    });
 
     res.json({
       success: true,

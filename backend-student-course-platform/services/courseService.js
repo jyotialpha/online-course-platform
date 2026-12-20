@@ -238,6 +238,16 @@ class CourseService {
             throw new Error(`Chapter ${chapterIndex + 1} in subject ${subjectIndex + 1} is missing description`);
           }
 
+          if (chapter.testDuration !== undefined && chapter.testDuration !== null && chapter.testDuration !== '') {
+            const duration = Number(chapter.testDuration);
+            if (!Number.isFinite(duration) || duration < 0 || duration > 600) {
+              throw new Error(`Invalid testDuration in subject ${subjectIndex + 1}, chapter ${chapterIndex + 1}. Must be between 1 and 600 minutes.`);
+            }
+            chapter.testDuration = duration === 0 ? 30 : Math.round(duration);
+          } else {
+            chapter.testDuration = 30;
+          }
+
           if (!chapter.questions || !Array.isArray(chapter.questions)) {
             throw new Error(`Chapter ${chapterIndex + 1} in subject ${subjectIndex + 1} must have questions array`);
           }

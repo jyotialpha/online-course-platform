@@ -263,6 +263,11 @@ function CourseView() {
                                     </div>
                                   </div>
                                   <div className="flex items-center space-x-2">
+                                    <span className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-medium">
+                                      {Number(chapter.testDuration) > 0
+                                        ? `${chapter.testDuration} min total`
+                                        : '30 min total'}
+                                    </span>
                                     <span className="text-xs text-gray-500">
                                       {chapter.questions?.length || 0} questions
                                     </span>

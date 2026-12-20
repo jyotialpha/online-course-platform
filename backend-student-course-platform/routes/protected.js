@@ -31,7 +31,7 @@ router.get('/protected/student/courses', authenticateToken, restrictTo('student'
   try {
     const filter = {
       isDeleted: { $ne: true },
-      status: { $ne: 'expired' }
+      status: { $nin: ['deleted', 'expired'] }
     };
     const courses = await courseService.getCoursesWithPagination(filter, { createdAt: -1 }, 0, 50);
     const sanitizedCourses = courses.map(sanitizeCourseForPublic);
@@ -127,53 +127,30 @@ router.get('/protected/student/my-courses', authenticateToken, restrictTo('stude
     
     console.log('User found, enrolled courses count:', user.enrolledCourses.length);
     
-    // Format enrolled courses with enrollment details, handle deleted/expired courses
+    // Exclude hard-deleted and soft-deleted courses so students never see them
     const enrolledCourses = user.enrolledCourses
+      .filter(enrollment => {
+        const c = enrollment.courseId;
+        if (!c || !c._id) return false;
+        if (c.isDeleted === true || c.status === 'deleted') return false;
+        return true;
+      })
       .map(enrollment => {
-        try {
-          if (!enrollment.courseId || !enrollment.courseId._id) {
-            return {
-              _id: 'deleted',
-              title: 'Course Deleted',
-              description: 'This course has been removed by the administrator',
-              status: 'deleted',
-              enrollmentDetails: {
-                enrolledAt: enrollment.enrolledAt,
-                status: 'deleted',
-                amount: enrollment.amount
-              }
-            };
-          }
-          
-          const course = sanitizeCourseForPublic(enrollment.courseId);
-          
-          // Check if course is expired
-          if (course.expiresAt && course.expiresAt <= new Date()) {
-            course.status = 'expired';
-          }
-          
-          return {
-            ...course,
-            enrollmentDetails: {
-              enrolledAt: enrollment.enrolledAt,
-              status: course.isDeleted ? 'deleted' : (course.status || enrollment.status),
-              amount: enrollment.amount
-            }
-          };
-        } catch (mapError) {
-          console.error('Error mapping enrollment:', enrollment._id, mapError);
-          return {
-            _id: 'error',
-            title: 'Course Unavailable',
-            description: 'Unable to load course information',
-            status: 'error',
-            enrollmentDetails: {
-              enrolledAt: enrollment.enrolledAt,
-              status: 'error',
-              amount: enrollment.amount
-            }
-          };
+        const course = sanitizeCourseForPublic(enrollment.courseId);
+        
+        // Check if course is expired
+        if (course.expiresAt && course.expiresAt <= new Date()) {
+          course.status = 'expired';
         }
+        
+        return {
+          ...course,
+          enrollmentDetails: {
+            enrolledAt: enrollment.enrolledAt,
+            status: course.status || enrollment.status,
+            amount: enrollment.amount
+          }
+        };
       });
     
     console.log('Processed enrolled courses count:', enrolledCourses.length);

@@ -380,7 +380,9 @@ function Homepage() {
       );
       if (!response.ok) throw new Error('Unable to load courses right now.');
       const data = await response.json();
-      const incoming = data?.data?.courses || [];
+      const incoming = (data?.data?.courses || []).filter(
+        (c) => c && c._id && c.isDeleted !== true && c.status !== 'deleted'
+      );
 
       setCourses((prev) => {
         if (replace) return incoming;

@@ -84,35 +84,38 @@ Payment Date: ${formatDate(invoiceData.paymentDate)}
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
-        <div className="sticky top-0 bg-white border-b border-gray-200 p-4 flex justify-between items-center">
-          <h2 className="text-xl font-bold text-gray-900">Course Purchase Invoice</h2>
-          <div className="flex items-center gap-2">
+    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-2 sm:p-4">
+      <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto">
+        <div className="sticky top-0 bg-white border-b border-gray-200 px-4 py-3 sm:p-4 flex justify-between items-center gap-2">
+          <h2 className="text-base sm:text-xl font-bold text-gray-900 truncate">Course Purchase Invoice</h2>
+          <div className="flex items-center gap-1 flex-shrink-0">
             <button
               onClick={handleDownload}
-              className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center text-blue-600 hover:bg-blue-50 rounded-lg"
               title="Download Invoice"
+              aria-label="Download Invoice"
             >
               <Download className="h-5 w-5" />
             </button>
             <button
               onClick={handleShare}
-              className="p-2 text-green-600 hover:bg-green-50 rounded-lg"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center text-green-600 hover:bg-green-50 rounded-lg"
               title="Share Invoice"
+              aria-label="Share Invoice"
             >
               <Share className="h-5 w-5" />
             </button>
             <button
               onClick={onClose}
-              className="p-2 text-gray-400 hover:text-gray-600 rounded-lg"
+              className="min-w-[40px] min-h-[40px] flex items-center justify-center text-gray-400 hover:text-gray-600 rounded-lg"
+              aria-label="Close invoice"
             >
               <X className="h-5 w-5" />
             </button>
           </div>
         </div>
 
-        <div id="invoice-content" className="p-6">
+        <div id="invoice-content" className="p-4 sm:p-6">
           {/* Invoice Header */}
           <div className="text-center mb-8">
             <h1 className="text-2xl font-bold text-gray-900 mb-2">MockVed</h1>
@@ -154,7 +157,7 @@ Payment Date: ${formatDate(invoiceData.paymentDate)}
           </div>
 
           {/* Fee Breakdown Table */}
-          <div className="mb-8">
+          <div className="mb-6 sm:mb-8 overflow-x-auto">
             <h3 className="font-semibold text-gray-900 mb-4">Fee Breakdown</h3>
             <table className="w-full border border-gray-200 rounded-lg overflow-hidden">
               <thead className="bg-gray-50">

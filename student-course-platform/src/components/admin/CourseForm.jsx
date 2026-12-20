@@ -34,6 +34,7 @@ function CourseForm() {
             title: '',
             description: '',
             pdf: null,
+            testDuration: 30,
             questions: [
             {
             question: '',
@@ -142,6 +143,9 @@ function CourseForm() {
                 title: ch.title,
                 description: ch.description,
                 pdf: pdfUrl,
+                testDuration: ch.testDuration !== '' && ch.testDuration !== undefined && ch.testDuration !== null && Number(ch.testDuration) > 0
+                  ? Math.max(1, Math.min(600, Math.round(Number(ch.testDuration))))
+                  : 30,
                 questions: processedQuestions
               };
             })
@@ -308,6 +312,7 @@ function CourseForm() {
         title: '',
         description: '',
         pdf: null,
+        testDuration: '',
         questions: [
           {
             question: '',
@@ -939,6 +944,32 @@ Explanation: ଦୁଇ ଯୋଗ ତିନି ସମାନ ପାଞ୍ଚ।`;
                                   {chapter.pdf ? chapter.pdf.name : 'No file chosen'}
                                 </span>
                               </div>
+                            </div>
+
+                            {/* Total Mock Test Duration */}
+                            <div>
+                              <label className="block text-sm font-medium text-gray-700 mb-1">
+                                Total Mock Test Time (minutes)
+                              </label>
+                              <input
+                                type="number"
+                                min="1"
+                                max="600"
+                                value={chapter.testDuration ?? 30}
+                                onChange={(e) =>
+                                  handleChapterChange(
+                                    subjectIndex,
+                                    chapterIndex,
+                                    'testDuration',
+                                    e.target.value
+                                  )
+                                }
+                                placeholder="e.g. 30"
+                                className="w-full sm:w-64 p-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                              />
+                              <p className="text-xs text-gray-500 mt-1">
+                                Single countdown timer for the entire mock test from start to submit (1–600 minutes).
+                              </p>
                             </div>
 
                             {/* Questions Section */}
