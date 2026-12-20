@@ -142,14 +142,14 @@ function StudentCourses() {
               </h1>
               <p className="text-gray-300 text-sm lg:text-lg">Discover {courses.length} courses to advance your skills</p>
             </div>
-            <div className="flex items-center gap-4 mt-4 lg:mt-0">
-              <div className="bg-gradient-to-r from-green-500/20 to-emerald-500/20 px-4 py-2 rounded-full border border-green-500/30">
-                <span className="text-green-400 text-sm font-medium">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-4 mt-4 lg:mt-0">
+              <div className="bg-gradient-to-r from-green-500/20 to-emerald-500/20 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full border border-green-500/30">
+                <span className="text-green-400 text-xs sm:text-sm font-medium">
                   {courses.filter(c => c.isFree === true || c.price === 0).length} Free Courses
                 </span>
               </div>
-              <div className="bg-gradient-to-r from-yellow-500/20 to-orange-500/20 px-4 py-2 rounded-full border border-yellow-500/30">
-                <span className="text-yellow-400 text-sm font-medium">
+              <div className="bg-gradient-to-r from-yellow-500/20 to-orange-500/20 px-3 sm:px-4 py-1.5 sm:py-2 rounded-full border border-yellow-500/30">
+                <span className="text-yellow-400 text-xs sm:text-sm font-medium">
                   {courses.filter(c => c.isFree !== true && c.price > 0).length} Premium
                 </span>
               </div>
@@ -157,45 +157,45 @@ function StudentCourses() {
           </div>
 
           {/* Search and Filter Bar */}
-          <div className="bg-white/5 backdrop-blur-xl rounded-2xl p-6 border border-white/10">
-            <div className="flex flex-col lg:flex-row gap-4">
+          <div className="bg-white/5 backdrop-blur-xl rounded-2xl p-4 sm:p-6 border border-white/10">
+            <div className="flex flex-col lg:flex-row gap-3 sm:gap-4">
               {/* Search Bar */}
               <div className="flex-1 relative">
-                <Search className="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
+                <Search className="absolute left-3.5 sm:left-4 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4 sm:w-5 sm:h-5" />
                 <input
                   type="text"
-                  placeholder="Search courses by title or description..."
+                  placeholder="Search courses..."
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  className="w-full pl-12 pr-4 py-3 bg-white/10 border border-white/20 rounded-xl text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500/50 transition-all"
+                  className="w-full pl-10 sm:pl-12 pr-4 py-3 text-sm sm:text-base bg-white/10 border border-white/20 rounded-xl text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-cyan-500/50 focus:border-cyan-500/50 transition-all"
                 />
               </div>
               
               {/* Filter Buttons */}
-              <div className="flex gap-2">
+              <div className="grid grid-cols-3 sm:flex gap-2">
                 <button
                   onClick={() => setFilterType('all')}
-                  className={`px-4 py-3 rounded-xl font-medium transition-all ${
+                  className={`min-h-[44px] px-2.5 sm:px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition-all ${
                     filterType === 'all'
                       ? 'bg-gradient-to-r from-cyan-500 to-purple-500 text-white'
                       : 'bg-white/10 text-gray-300 hover:bg-white/20'
                   }`}
                 >
-                  All Courses
+                  All
                 </button>
                 <button
                   onClick={() => setFilterType('free')}
-                  className={`px-4 py-3 rounded-xl font-medium transition-all ${
+                  className={`min-h-[44px] px-2.5 sm:px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition-all ${
                     filterType === 'free'
                       ? 'bg-gradient-to-r from-green-500 to-emerald-500 text-white'
                       : 'bg-white/10 text-gray-300 hover:bg-white/20'
                   }`}
                 >
-                  Free Only
+                  Free
                 </button>
                 <button
                   onClick={() => setFilterType('paid')}
-                  className={`px-4 py-3 rounded-xl font-medium transition-all ${
+                  className={`min-h-[44px] px-2.5 sm:px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition-all ${
                     filterType === 'paid'
                       ? 'bg-gradient-to-r from-yellow-500 to-orange-500 text-white'
                       : 'bg-white/10 text-gray-300 hover:bg-white/20'

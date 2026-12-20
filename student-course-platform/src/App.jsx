@@ -50,7 +50,7 @@ function AppContent() {
     <div className="min-h-screen bg-gray-100">
       <ScrollToTop />
       {showSidebar && <Sidebar />}
-      <div className={`flex flex-col min-h-screen transition-all duration-300 ${showSidebar ? 'lg:ml-64' : ''}`}>
+      <div className={`flex flex-col min-h-screen overflow-x-hidden transition-all duration-300 ${showSidebar ? 'lg:ml-64 pt-14 lg:pt-0' : ''}`}>
         {!showSidebar && <Navbar />}
         <main className="flex-grow">
           <Routes>

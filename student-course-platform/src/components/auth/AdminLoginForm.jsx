@@ -1,14 +1,14 @@
 import { useState } from 'react';
-import { useAuth } from '../../context/AuthContext';
-import { motion } from 'framer-motion';
-import { Eye, EyeOff } from 'lucide-react';
-import { signIn } from '../../services/api';
 import { useNavigate } from 'react-router-dom';
+import { AlertCircle, Eye, EyeOff, Lock, Loader2, User } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { signIn } from '../../services/api';
 
 export default function AdminLoginForm() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const { login } = useAuth();
   const navigate = useNavigate();
@@ -16,83 +16,104 @@ export default function AdminLoginForm() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setIsLoading(true);
 
     try {
       const response = await signIn({ username, password });
-      
-      // Store token in localStorage
-      localStorage.setItem('token', response.data.token);
-      
-      // Update auth context with token and user data
       login(response.data.token, response.data.user);
-      
-      // Redirect to admin dashboard
       navigate('/admin/dashboard');
     } catch (err) {
       console.error('Login error:', err);
-      setError(err.message || 'An unexpected error occurred. Please try again.');
+      setError(
+        err.response?.data?.message ||
+          err.message ||
+          'Invalid username or password. Please try again.'
+      );
+    } finally {
+      setIsLoading(false);
     }
   };
 
   return (
-    <div className="bg-black bg-opacity-50 p-8 rounded-lg shadow-lg max-w-md mx-auto">
-      <h2 className="text-3xl font-bold mb-6 text-center text-white">Admin Login</h2>
-      <form onSubmit={handleSubmit} className="space-y-6">
-        {error && (
-          <div className="rounded-md bg-red-50 p-4">
-            <div className="text-sm text-red-700">{error}</div>
-          </div>
-        )}
-        <div>
-          <label htmlFor="username" className="block text-sm font-medium text-gray-700">
-            Username
-          </label>
-          <div className="mt-1">
-            <input
-              id="username"
-              name="username"
-              type="text"
-              required
-              className="appearance-none block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-            />
-          </div>
+    <form onSubmit={handleSubmit} className="space-y-4">
+      {error && (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-xl bg-red-50 border border-red-200 px-3.5 py-3 text-sm text-red-700"
+        >
+          <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5 text-red-500" />
+          <span>{error}</span>
         </div>
+      )}
 
-        <div>
-          <label htmlFor="password" className="block text-sm font-medium text-gray-700">
-            Password
-          </label>
-          <div className="mt-1 relative">
-            <input
-              id="password"
-              name="password"
-              type={showPassword ? "text" : "password"}
-              required
-              className="appearance-none block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-            <button
-              type="button"
-              className="absolute right-3 top-2.5 text-gray-400 hover:text-gray-500"
-              onClick={() => setShowPassword(!showPassword)}
-            >
-              {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-            </button>
-          </div>
+      <div>
+        <label
+          htmlFor="admin-username"
+          className="block text-sm font-medium text-slate-700 mb-1.5"
+        >
+          Username
+        </label>
+        <div className="relative">
+          <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            id="admin-username"
+            name="username"
+            type="text"
+            autoComplete="username"
+            required
+            placeholder="Enter admin username"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            className="w-full min-h-[46px] pl-10 pr-4 py-2.5 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500 transition"
+          />
         </div>
+      </div>
 
-        <div>
+      <div>
+        <label
+          htmlFor="admin-password"
+          className="block text-sm font-medium text-slate-700 mb-1.5"
+        >
+          Password
+        </label>
+        <div className="relative">
+          <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            id="admin-password"
+            name="password"
+            type={showPassword ? 'text' : 'password'}
+            autoComplete="current-password"
+            required
+            placeholder="Enter your password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className="w-full min-h-[46px] pl-10 pr-11 py-2.5 bg-white border border-slate-300 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-indigo-500/10 focus:border-indigo-500 transition"
+          />
           <button
-            type="submit"
-            className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500"
+            type="button"
+            onClick={() => setShowPassword((v) => !v)}
+            aria-label={showPassword ? 'Hide password' : 'Show password'}
+            className="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition"
           >
-            Sign in
+            {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
           </button>
         </div>
-      </form>
-    </div>
+      </div>
+
+      <button
+        type="submit"
+        disabled={isLoading}
+        className="w-full min-h-[48px] mt-2 inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 active:scale-[0.99] shadow-sm shadow-indigo-600/20 focus:outline-none focus:ring-4 focus:ring-indigo-500/20 disabled:opacity-60 disabled:cursor-not-allowed transition-all"
+      >
+        {isLoading ? (
+          <>
+            <Loader2 className="w-4 h-4 animate-spin" />
+            Signing in...
+          </>
+        ) : (
+          'Sign in to Admin Panel'
+        )}
+      </button>
+    </form>
   );
 }

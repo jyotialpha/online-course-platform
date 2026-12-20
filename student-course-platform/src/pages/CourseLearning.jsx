@@ -162,28 +162,30 @@ function CourseLearning() {
     <div className="min-h-screen bg-gray-900">
       {/* Header */}
       {!isFullscreen && (
-        <div className="bg-white/5 backdrop-blur-xl border-b border-white/10 sticky top-0 z-20">
-          <div className="max-w-7xl mx-auto px-4 py-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-4">
+        <div className="bg-gray-900/95 backdrop-blur-xl border-b border-white/10 sticky top-14 lg:top-0 z-20">
+          <div className="max-w-7xl mx-auto px-3 sm:px-4 py-3 sm:py-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1">
                 <button
                   onClick={() => navigate('/student/my-courses')}
-                  className="p-2 hover:bg-white/10 rounded-xl transition-colors"
+                  aria-label="Back to my courses"
+                  className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center hover:bg-white/10 rounded-xl transition-colors flex-shrink-0"
                 >
                   <ArrowLeft className="w-5 h-5 text-white" />
                 </button>
                 <div className="flex-1 min-w-0">
-                  <h1 className="text-lg lg:text-xl font-bold text-white truncate">{course?.title}</h1>
-                  <p className="text-gray-400 text-xs lg:text-sm">
+                  <h1 className="text-base sm:text-lg lg:text-xl font-bold text-white truncate">{course?.title}</h1>
+                  <p className="text-gray-400 text-xs lg:text-sm truncate">
                     {course?.subjects?.[currentSubject]?.title} - Chapter {currentChapter + 1}
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-shrink-0">
                 {/* Mobile Menu Button */}
                 <button
                   onClick={() => setShowMobileMenu(!showMobileMenu)}
-                  className="lg:hidden p-2 hover:bg-white/10 rounded-xl transition-colors"
+                  aria-label="Toggle chapters list"
+                  className="lg:hidden p-2 min-w-[40px] min-h-[40px] flex items-center justify-center bg-white/10 hover:bg-white/15 rounded-xl transition-colors"
                 >
                   <Menu className="w-5 h-5 text-white" />
                 </button>

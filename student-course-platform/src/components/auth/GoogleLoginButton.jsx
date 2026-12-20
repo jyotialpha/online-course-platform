@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { AlertCircle, Loader2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { googleSignIn } from '../../services/api';
 
@@ -11,25 +12,32 @@ function GoogleLoginButton() {
   const { login } = useAuth();
 
   useEffect(() => {
+    if (window.google?.accounts?.oauth2) {
+      setGoogleScriptLoaded(true);
+      return;
+    }
+
     const script = document.createElement('script');
     script.src = 'https://accounts.google.com/gsi/client';
     script.async = true;
     script.defer = true;
     script.onload = () => setGoogleScriptLoaded(true);
+    script.onerror = () => setError('Failed to load Google Sign-In. Please check your connection.');
     document.body.appendChild(script);
 
     return () => {
-      document.body.removeChild(script);
+      if (script.parentNode) {
+        script.parentNode.removeChild(script);
+      }
     };
   }, []);
 
-  const handleGoogleLogin = async () => {
+  const handleGoogleLogin = () => {
     if (!googleScriptLoaded) return;
-    
+
     setIsLoading(true);
     setError('');
 
-    // Initialize Google Identity Services
     if (window.google?.accounts?.oauth2) {
       const tokenClient = window.google.accounts.oauth2.initTokenClient({
         client_id: import.meta.env.VITE_GOOGLE_CLIENT_ID,
@@ -43,11 +51,11 @@ function GoogleLoginButton() {
             try {
               // Send the Google OAuth access token to the backend for server-side verification
               const backendResponse = await googleSignIn({
-                accessToken: tokenResponse.access_token
+                accessToken: tokenResponse.access_token,
               });
 
               const data = backendResponse.data;
-              
+
               if (data.token && data.user) {
                 login(data.token, data.user);
                 navigate('/student/dashboard');
@@ -55,9 +63,9 @@ function GoogleLoginButton() {
                 console.error('Login failed:', data.message);
                 setError(data.message || 'Google login failed. Please try again.');
               }
-            } catch (error) {
-              console.error('Error during Google login:', error);
-              setError(error.response?.data?.message || 'Google login failed. Please try again.');
+            } catch (err) {
+              console.error('Error during Google login:', err);
+              setError(err.response?.data?.message || 'Google login failed. Please try again.');
             } finally {
               setIsLoading(false);
             }
@@ -78,45 +86,54 @@ function GoogleLoginButton() {
   return (
     <div className="space-y-3">
       {error && (
-        <div className="rounded-md bg-red-50 p-3 border border-red-200">
-          <div className="text-sm text-red-700">{error}</div>
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-xl bg-red-50 border border-red-200 px-3.5 py-3 text-sm text-red-700"
+        >
+          <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5 text-red-500" />
+          <span>{error}</span>
         </div>
       )}
-      
+
       <button
+        type="button"
         onClick={handleGoogleLogin}
-        className="w-full bg-red-500 text-white px-4 py-2 rounded hover:bg-red-600 flex items-center justify-center transition-all duration-300 disabled:opacity-50 disabled:cursor-not-allowed"
         disabled={!googleScriptLoaded || isLoading}
+        className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-white hover:bg-slate-50 active:scale-[0.99] border border-slate-300 shadow-sm text-sm font-semibold text-slate-800 flex items-center justify-center gap-3 focus:outline-none focus:ring-4 focus:ring-indigo-500/10 disabled:opacity-60 disabled:cursor-not-allowed transition-all"
       >
         {isLoading ? (
-          <div className="flex items-center">
-            <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white mr-2"></div>
-            Signing in...
-          </div>
+          <>
+            <Loader2 className="w-4 h-4 animate-spin text-indigo-600" />
+            <span>Signing in with Google...</span>
+          </>
         ) : (
           <>
-            <svg className="w-6 h-6 mr-2" viewBox="0 0 24 24">
+            <svg className="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24" aria-hidden="true">
               <path
-                fill="currentColor"
-                d="M12.24 10.493v2.808h4.633c-.186 1.226-.715 2.26-1.507 3.075l2.446 1.89c1.43-1.32 2.257-3.208 2.257-5.965 0-.536-.047-1.057-.135-1.556h-7.694z"
+                fill="#4285F4"
+                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
               />
               <path
-                fill="currentColor"
-                d="M12 20c2.86 0 5.255-1.02 7-2.757l-2.446-1.89c-.96.645-2.185 1.027-3.554 1.027-2.73 0-5.054-1.84-5.886-4.31H4.76v1.92C6.496 17.36 9.13 20 12 20z"
+                fill="#34A853"
+                d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
               />
               <path
-                fill="currentColor"
-                d="M6.114 13.69c-.21-.645-.33-1.34-.33-2.065s.12-1.42.33-2.065V7.64H4.76c-.614 1.26-.964 2.69-.964 4.31s.35 3.05.964 4.31l1.354-1.6z"
+                fill="#FBBC05"
+                d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
               />
               <path
-                fill="currentColor"
-                d="M12 4c1.616 0 3.07.496 4.24 1.465L18.48 3.22C16.755 1.48 14.36 0 12 0 9.13 0 6.496 2.64 4.76 6.01l1.354-1.6C7.946 5.84 10.27 4 12 4z"
+                fill="#EA4335"
+                d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
               />
             </svg>
-            Sign in with Google
+            <span>Continue with Google</span>
           </>
         )}
       </button>
+
+      {!googleScriptLoaded && !error && (
+        <p className="text-center text-xs text-slate-400">Preparing Google Sign-In...</p>
+      )}
     </div>
   );
 }

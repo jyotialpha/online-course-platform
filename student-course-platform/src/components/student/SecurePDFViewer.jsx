@@ -157,21 +157,22 @@ const SecurePDFViewer = ({ pdfUrl, className, courseId, chapterId }) => {
 
   return (
     <div className={`bg-gray-800 rounded-xl overflow-hidden ${className}`}>
-      <div className="flex flex-col sm:flex-row items-center gap-2 p-2 sm:p-3 bg-gray-700 border-b border-gray-600">
-        <div className="flex items-center gap-1 sm:gap-2 flex-wrap">
+      <div className="flex flex-col sm:flex-row items-center justify-between gap-2 p-2 sm:p-3 bg-gray-700 border-b border-gray-600">
+        <div className="flex items-center justify-center gap-1.5 flex-wrap w-full sm:w-auto">
           <button
             onClick={() => goToPage(1)}
             disabled={currentPage <= 1}
-            className="px-2 sm:px-3 py-1 sm:py-2 bg-gray-600 hover:bg-gray-500 disabled:opacity-50 disabled:cursor-not-allowed rounded text-white text-xs"
+            className="min-h-[34px] px-2.5 sm:px-3 py-1.5 bg-gray-600 hover:bg-gray-500 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg text-white text-xs font-medium"
           >
             First
           </button>
           <button
             onClick={() => goToPage(currentPage - 1)}
             disabled={currentPage <= 1}
-            className="p-1 sm:p-2 bg-gray-600 hover:bg-gray-500 disabled:opacity-50 disabled:cursor-not-allowed rounded"
+            aria-label="Previous page"
+            className="min-w-[34px] min-h-[34px] flex items-center justify-center bg-gray-600 hover:bg-gray-500 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg"
           >
-            <ChevronUp className="w-3 h-3 sm:w-4 sm:h-4 text-white" />
+            <ChevronUp className="w-4 h-4 text-white" />
           </button>
           <div className="flex items-center gap-1">
             <input
@@ -179,51 +180,53 @@ const SecurePDFViewer = ({ pdfUrl, className, courseId, chapterId }) => {
               min="1"
               max={totalPages}
               value={currentPage}
+              aria-label="Current page"
               onChange={(e) => {
                 const page = parseInt(e.target.value);
                 if (page >= 1 && page <= totalPages) {
                   goToPage(page);
                 }
               }}
-              className="w-10 sm:w-12 px-1 sm:px-2 py-1 bg-gray-600 text-white text-center text-xs sm:text-sm rounded border-none outline-none"
+              className="w-12 min-h-[34px] px-1.5 py-1 bg-gray-600 text-white text-center text-xs sm:text-sm rounded-lg border-none outline-none"
             />
             <span className="text-white text-xs sm:text-sm">/ {totalPages}</span>
           </div>
           <button
             onClick={() => goToPage(currentPage + 1)}
             disabled={currentPage >= totalPages}
-            className="p-1 sm:p-2 bg-gray-600 hover:bg-gray-500 disabled:opacity-50 disabled:cursor-not-allowed rounded"
+            aria-label="Next page"
+            className="min-w-[34px] min-h-[34px] flex items-center justify-center bg-gray-600 hover:bg-gray-500 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg"
           >
-            <ChevronDown className="w-3 h-3 sm:w-4 sm:h-4 text-white" />
+            <ChevronDown className="w-4 h-4 text-white" />
           </button>
           <button
             onClick={() => goToPage(totalPages)}
             disabled={currentPage >= totalPages}
-            className="px-2 sm:px-3 py-1 sm:py-2 bg-gray-600 hover:bg-gray-500 disabled:opacity-50 disabled:cursor-not-allowed rounded text-white text-xs"
+            className="min-h-[34px] px-2.5 sm:px-3 py-1.5 bg-gray-600 hover:bg-gray-500 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg text-white text-xs font-medium"
           >
             Last
           </button>
         </div>
         
-        <div className="flex items-center gap-1 sm:gap-2">
-          <div className="flex items-center gap-1 bg-gray-600 rounded p-1">
-            <button onClick={scrollUp} className="p-1 hover:bg-gray-500 rounded" title="Scroll Up">
-              <ArrowUp className="w-3 h-3 text-white" />
+        <div className="flex items-center justify-center gap-2 flex-wrap w-full sm:w-auto">
+          <div className="flex items-center gap-1 bg-gray-600 rounded-lg p-1">
+            <button onClick={scrollUp} aria-label="Scroll up" className="min-w-[32px] min-h-[32px] flex items-center justify-center hover:bg-gray-500 rounded" title="Scroll Up">
+              <ArrowUp className="w-3.5 h-3.5 text-white" />
             </button>
-            <button onClick={scrollDown} className="p-1 hover:bg-gray-500 rounded" title="Scroll Down">
-              <ArrowDown className="w-3 h-3 text-white" />
+            <button onClick={scrollDown} aria-label="Scroll down" className="min-w-[32px] min-h-[32px] flex items-center justify-center hover:bg-gray-500 rounded" title="Scroll Down">
+              <ArrowDown className="w-3.5 h-3.5 text-white" />
             </button>
           </div>
-          <div className="flex items-center gap-1 bg-gray-600 rounded p-1">
-            <button onClick={zoomOut} className="p-1 hover:bg-gray-500 rounded">
-              <ZoomOut className="w-3 h-3 text-white" />
+          <div className="flex items-center gap-1 bg-gray-600 rounded-lg p-1">
+            <button onClick={zoomOut} aria-label="Zoom out" className="min-w-[32px] min-h-[32px] flex items-center justify-center hover:bg-gray-500 rounded">
+              <ZoomOut className="w-3.5 h-3.5 text-white" />
             </button>
-            <span className="text-white text-xs px-1 sm:px-2">{Math.round(scale * 100)}%</span>
-            <button onClick={zoomIn} className="p-1 hover:bg-gray-500 rounded">
-              <ZoomIn className="w-3 h-3 text-white" />
+            <span className="text-white text-xs px-1.5 sm:px-2 tabular-nums">{Math.round(scale * 100)}%</span>
+            <button onClick={zoomIn} aria-label="Zoom in" className="min-w-[32px] min-h-[32px] flex items-center justify-center hover:bg-gray-500 rounded">
+              <ZoomIn className="w-3.5 h-3.5 text-white" />
             </button>
-            <button onClick={resetZoom} className="p-1 hover:bg-gray-500 rounded">
-              <RotateCcw className="w-3 h-3 text-white" />
+            <button onClick={resetZoom} aria-label="Reset zoom" className="min-w-[32px] min-h-[32px] flex items-center justify-center hover:bg-gray-500 rounded">
+              <RotateCcw className="w-3.5 h-3.5 text-white" />
             </button>
           </div>
         </div>

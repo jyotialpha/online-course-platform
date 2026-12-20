@@ -355,56 +355,57 @@ function MockTest() {
   return (
     <div className="min-h-screen bg-gray-900">
       {/* Header */}
-      <div className="bg-white/5 backdrop-blur-xl border-b border-white/10 sticky top-0 z-10">
-        <div className="max-w-4xl mx-auto px-4 py-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
+      <div className="bg-gray-900/95 backdrop-blur-xl border-b border-white/10 sticky top-14 lg:top-0 z-20">
+        <div className="max-w-4xl mx-auto px-3 sm:px-4 py-3 sm:py-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 sm:gap-4 min-w-0">
               <button
                 onClick={() => navigate(`/student/course/${courseId}`)}
-                className="p-2 hover:bg-white/10 rounded-xl transition-colors"
+                aria-label="Back to course"
+                className="p-2 min-w-[40px] min-h-[40px] flex items-center justify-center hover:bg-white/10 rounded-xl transition-colors flex-shrink-0"
               >
                 <ArrowLeft className="w-5 h-5 text-white" />
               </button>
-              <div>
-                <h1 className="text-lg font-bold text-white">Mock Test</h1>
-                <p className="text-gray-400 text-sm">Question {currentQuestion + 1} of {chapter?.questions?.length}</p>
+              <div className="min-w-0">
+                <h1 className="text-base sm:text-lg font-bold text-white truncate">Mock Test</h1>
+                <p className="text-gray-400 text-xs sm:text-sm">Q {currentQuestion + 1} of {chapter?.questions?.length}</p>
               </div>
             </div>
-            <div className="flex items-center gap-4">
-              <div className="flex items-center gap-2 bg-red-500/20 px-3 py-2 rounded-full border border-red-500/30">
-                <Clock className="w-4 h-4 text-red-400" />
-                <span className="text-red-400 font-medium">{formatTime(timeLeft)}</span>
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 bg-red-500/20 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-full border border-red-500/30 whitespace-nowrap">
+                <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-red-400" />
+                <span className="text-red-400 font-semibold text-xs sm:text-sm tabular-nums">{formatTime(timeLeft)}</span>
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      <div className="max-w-4xl mx-auto p-4 lg:p-6">
+      <div className="max-w-4xl mx-auto p-3 sm:p-4 lg:p-6">
         <motion.div
           key={currentQuestion}
           initial={{ opacity: 0, x: 20 }}
           animate={{ opacity: 1, x: 0 }}
-          className="bg-white/5 backdrop-blur-xl rounded-3xl p-8 border border-white/10"
+          className="bg-white/5 backdrop-blur-xl rounded-2xl sm:rounded-3xl p-4 sm:p-8 border border-white/10"
         >
           {/* Question */}
-          <div className="mb-8">
-            <h2 className="text-2xl font-bold text-white mb-4">
+          <div className="mb-5 sm:mb-8">
+            <h2 className="text-lg sm:text-2xl font-bold text-white mb-2 sm:mb-4">
               Question {currentQuestion + 1}
             </h2>
-            <p className="text-gray-300 text-lg leading-relaxed mb-4">
+            <p className="text-gray-200 text-base sm:text-lg leading-relaxed mb-4 break-words">
               {currentQ?.question}
             </p>
             
             {/* Question Image */}
             {currentQ?.questionImage && (
-              <div className="mt-4 mb-6">
-                <div className="bg-white/5 rounded-xl p-4 border border-white/10">
+              <div className="mt-3 mb-5">
+                <div className="bg-white/5 rounded-xl p-2 sm:p-4 border border-white/10">
                   <img
                     src={currentQ.questionImage}
                     alt="Question illustration"
                     className="max-w-full h-auto rounded-lg mx-auto"
-                    style={{ maxHeight: '400px' }}
+                    style={{ maxHeight: '360px' }}
                   />
                 </div>
               </div>
@@ -412,19 +413,19 @@ function MockTest() {
           </div>
 
           {/* Options */}
-          <div className="space-y-4 mb-8">
+          <div className="space-y-3 sm:space-y-4 mb-6 sm:mb-8">
             {currentQ?.options?.map((option, index) => (
               <button
                 key={index}
                 onClick={() => handleAnswerSelect(currentQuestion, index)}
-                className={`w-full text-left p-4 rounded-xl transition-all border ${
+                className={`w-full text-left p-3.5 sm:p-4 min-h-[52px] rounded-xl transition-all border active:scale-[0.99] ${
                   answers[currentQuestion] === index
                     ? 'bg-gradient-to-r from-cyan-500/20 to-purple-500/20 border-cyan-500/50'
                     : 'bg-white/5 border-white/10 hover:bg-white/10'
                 }`}
               >
-                <div className="flex items-center gap-3">
-                  <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center ${
+                <div className="flex items-start gap-3">
+                  <div className={`w-6 h-6 mt-0.5 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${
                     answers[currentQuestion] === index
                       ? 'border-cyan-400 bg-cyan-400'
                       : 'border-gray-400'
@@ -433,18 +434,18 @@ function MockTest() {
                       <CheckCircle className="w-4 h-4 text-white" />
                     )}
                   </div>
-                  <span className="text-white">{option}</span>
+                  <span className="text-white text-sm sm:text-base leading-snug break-words">{option}</span>
                 </div>
               </button>
             ))}
           </div>
 
           {/* Navigation */}
-          <div className="flex justify-between">
+          <div className="flex items-center justify-between gap-3">
             <button
               onClick={() => setCurrentQuestion(Math.max(0, currentQuestion - 1))}
               disabled={currentQuestion === 0}
-              className="px-6 py-3 bg-white/10 text-white font-semibold rounded-xl disabled:opacity-50 disabled:cursor-not-allowed hover:bg-white/20 transition-all flex items-center gap-2"
+              className="flex-1 sm:flex-none min-h-[48px] px-4 sm:px-6 py-3 bg-white/10 text-white text-sm sm:text-base font-semibold rounded-xl disabled:opacity-50 disabled:cursor-not-allowed hover:bg-white/20 transition-all flex items-center justify-center gap-2"
             >
               <ArrowLeft className="w-4 h-4" />
               Previous
@@ -453,14 +454,14 @@ function MockTest() {
             {currentQuestion === chapter?.questions?.length - 1 ? (
               <button
                 onClick={handleSubmitTest}
-                className="px-6 py-3 bg-gradient-to-r from-green-500 to-emerald-500 text-white font-semibold rounded-xl hover:from-green-600 hover:to-emerald-600 transition-all"
+                className="flex-1 sm:flex-none min-h-[48px] px-4 sm:px-6 py-3 bg-gradient-to-r from-green-500 to-emerald-500 text-white text-sm sm:text-base font-semibold rounded-xl hover:from-green-600 hover:to-emerald-600 transition-all flex items-center justify-center"
               >
                 Submit Test
               </button>
             ) : (
               <button
                 onClick={() => setCurrentQuestion(Math.min(chapter?.questions?.length - 1, currentQuestion + 1))}
-                className="px-6 py-3 bg-gradient-to-r from-cyan-500 to-purple-500 text-white font-semibold rounded-xl hover:from-cyan-600 hover:to-purple-600 transition-all flex items-center gap-2"
+                className="flex-1 sm:flex-none min-h-[48px] px-4 sm:px-6 py-3 bg-gradient-to-r from-cyan-500 to-purple-500 text-white text-sm sm:text-base font-semibold rounded-xl hover:from-cyan-600 hover:to-purple-600 transition-all flex items-center justify-center gap-2"
               >
                 Next
                 <ArrowRight className="w-4 h-4" />
@@ -470,19 +471,19 @@ function MockTest() {
         </motion.div>
 
         {/* Question Navigator */}
-        <div className="mt-6 bg-white/5 backdrop-blur-xl rounded-2xl p-6 border border-white/10">
-          <h3 className="text-white font-semibold mb-4">Question Navigator</h3>
-          <div className="grid grid-cols-5 sm:grid-cols-10 gap-2">
+        <div className="mt-4 sm:mt-6 bg-white/5 backdrop-blur-xl rounded-2xl p-4 sm:p-6 border border-white/10">
+          <h3 className="text-white text-sm sm:text-base font-semibold mb-3 sm:mb-4">Question Navigator</h3>
+          <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2">
             {chapter?.questions?.map((_, index) => (
               <button
                 key={index}
                 onClick={() => setCurrentQuestion(index)}
-                className={`w-10 h-10 rounded-lg font-medium transition-all ${
+                className={`h-10 w-full rounded-lg text-sm font-medium transition-all ${
                   currentQuestion === index
                     ? 'bg-gradient-to-r from-cyan-500 to-purple-500 text-white'
                     : answers[index] !== undefined
                     ? 'bg-green-500 text-white'
-                    : 'bg-white/10 text-gray-400 hover:bg-white/20'
+                    : 'bg-white/10 text-gray-300 hover:bg-white/20'
                 }`}
               >
                 {index + 1}
