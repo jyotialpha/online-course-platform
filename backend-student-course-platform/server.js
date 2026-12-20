@@ -29,8 +29,6 @@ const cronService = require('./services/cronService');
 const app = express();
 app.set('trust proxy', 1);
 
-// Connect to MongoDB
-connectDB();
 const port = process.env.PORT || 5001;
 
 // Log all incoming requests (redact sensitive query parameters)
@@ -73,8 +71,8 @@ app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 app.use(cookieParser());
 
-// Session configuration (no hardcoded secret fallback)
-if (process.env.SESSION_SECRET || process.env.NODE_ENV !== 'production') {
+// Session configuration (only mount when MONGO_URI is available and secret is safe)
+if (process.env.MONGO_URI && (process.env.SESSION_SECRET || process.env.NODE_ENV !== 'production')) {
   app.use(session({
     secret: process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex'),
     resave: false,
@@ -87,22 +85,11 @@ if (process.env.SESSION_SECRET || process.env.NODE_ENV !== 'production') {
       maxAge: 24 * 60 * 60 * 1000 // 24 hours
     }
   }));
+  app.use(passport.initialize());
+  app.use(passport.session());
 }
 
-// Initialize Passport
-app.use(passport.initialize());
-app.use(passport.session());
-
-// API Routes
-app.use('/api/auth', authRoutes);
-app.use('/api', protectedRoutes);
-app.use('/api/admin', adminCoursesRoutes);
-app.use('/api/upload', uploadRoutes);
-app.use('/api/public', publicRoutes);
-app.use('/api/student', progressRoutes);
-app.use('/api/payment', paymentRoutes);
-
-// Root endpoint for backend
+// Root & health endpoints (work immediately even before DB connection)
 app.get('/', (req, res) => {
   res.json({ 
     message: 'Online Course Platform Backend API',
@@ -117,23 +104,34 @@ app.get('/', (req, res) => {
   });
 });
 
-// Health check endpoint
 app.get('/health', (req, res) => {
   res.json({ 
     status: 'OK', 
+    dbState: mongoose.connection.readyState,
     timestamp: new Date().toISOString(),
     environment: process.env.NODE_ENV || 'development'
   });
 });
 
-// Serve static files in production
-if (process.env.NODE_ENV === 'production') {
-  app.use(express.static(path.join(__dirname, 'public')));
-  
-  app.get('*', (req, res) => {
-    res.sendFile(path.resolve(__dirname, 'public', 'index.html'));
-  });
-}
+// Ensure MongoDB is connected before handling /api routes (cached for Vercel serverless)
+app.use('/api', async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (error) {
+    console.error('MongoDB connection error:', error.message);
+    next(new AppError('Database connection unavailable. Check MONGO_URI and network access.', 503));
+  }
+});
+
+// API Routes
+app.use('/api/auth', authRoutes);
+app.use('/api', protectedRoutes);
+app.use('/api/admin', adminCoursesRoutes);
+app.use('/api/upload', uploadRoutes);
+app.use('/api/public', publicRoutes);
+app.use('/api/student', progressRoutes);
+app.use('/api/payment', paymentRoutes);
 
 // Handle 404 - Keep this as the last route
 app.all('*', (req, res, next) => {
@@ -143,34 +141,30 @@ app.all('*', (req, res, next) => {
 // Global error handler
 app.use(globalErrorHandler);
 
-// Start server
-const server = app.listen(port, () => {
-  console.log(`Server running on port ${port} in ${process.env.NODE_ENV || 'development'} mode`);
-  
-  // Start cron jobs
-  cronService.start();
-});
+// Start standalone HTTP server only outside Vercel serverless
+if (!process.env.VERCEL && require.main === module) {
+  connectDB()
+    .then(() => {
+      const server = app.listen(port, () => {
+        console.log(`Server running on port ${port} in ${process.env.NODE_ENV || 'development'} mode`);
+        cronService.start();
+      });
 
-// Handle unhandled promise rejections
-process.on('unhandledRejection', (err) => {
-  console.error('UNHANDLED REJECTION! Shutting down...');
-  console.error(err.name, err.message);
-  server.close(() => {
-    process.exit(1);
-  });
-});
+      process.on('unhandledRejection', (err) => {
+        console.error('UNHANDLED REJECTION! Shutting down...');
+        console.error(err.name, err.message);
+        server.close(() => process.exit(1));
+      });
 
-// Handle uncaught exceptions
-process.on('uncaughtException', (err) => {
-  console.error('UNCAUGHT EXCEPTION! Shutting down...');
-  console.error(err.name, err.message);
-  process.exit(1);
-});
+      process.on('SIGTERM', () => {
+        console.log('SIGTERM RECEIVED. Shutting down gracefully');
+        server.close(() => console.log('Process terminated!'));
+      });
+    })
+    .catch((err) => {
+      console.error('Failed to start server:', err.message);
+      process.exit(1);
+    });
+}
 
-// Handle SIGTERM
-process.on('SIGTERM', () => {
-  console.log('SIGTERM RECEIVED. Shutting down gracefully');
-  server.close(() => {
-    console.log('Process terminated!');
-  });
-});
+module.exports = app;

@@ -6,10 +6,19 @@ const Course = require('../models/Course');
 const PDFGenerator = require('../utils/pdfGenerator');
 const { escapeRegex } = require('../utils/courseSanitizer');
 
-const razorpay = new Razorpay({
-  key_id: process.env.key_id,
-  key_secret: process.env.key_secret,
-});
+let razorpayInstance = null;
+const getRazorpayClient = () => {
+  if (!razorpayInstance) {
+    if (!process.env.key_id || !process.env.key_secret) {
+      throw new Error('Razorpay credentials (key_id / key_secret) are not configured');
+    }
+    razorpayInstance = new Razorpay({
+      key_id: process.env.key_id,
+      key_secret: process.env.key_secret,
+    });
+  }
+  return razorpayInstance;
+};
 
 const safeSignatureEquals = (expected, actual) => {
   if (typeof expected !== 'string' || typeof actual !== 'string') return false;
@@ -90,7 +99,7 @@ class PaymentController {
         }
       };
 
-      const order = await razorpay.orders.create(options);
+      const order = await getRazorpayClient().orders.create(options);
 
       // Save payment record
       const payment = new Payment({
