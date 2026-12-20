@@ -32,6 +32,9 @@ const userSchema = new mongoose.Schema({
   testResults: [{
     courseId: { type: mongoose.Schema.Types.ObjectId, ref: 'Course', required: true },
     chapterId: { type: String, required: true },
+    courseTitle: { type: String },
+    subjectTitle: { type: String },
+    chapterTitle: { type: String },
     attemptNumber: { type: Number, default: 1 },
     score: { type: Number, required: true },
     totalQuestions: { type: Number, required: true },

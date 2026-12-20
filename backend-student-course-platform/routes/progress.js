@@ -346,11 +346,13 @@ router.post('/progress/test-result', authenticateToken, restrictTo('student'), a
     }
 
     let chapter = null;
+    let subjectTitle = '';
     if (Array.isArray(course.subjects)) {
       for (const subject of course.subjects) {
         const found = subject.chapters?.find(ch => ch._id && ch._id.toString() === chapterId.toString());
         if (found) {
           chapter = found;
+          subjectTitle = subject.title || '';
           break;
         }
       }
@@ -425,6 +427,9 @@ router.post('/progress/test-result', authenticateToken, restrictTo('student'), a
     const testResult = {
       courseId,
       chapterId: chapterIdStr,
+      courseTitle: course.title || '',
+      subjectTitle,
+      chapterTitle: chapter.title || '',
       attemptNumber,
       score,
       totalQuestions,

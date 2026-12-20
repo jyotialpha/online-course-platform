@@ -232,6 +232,7 @@ function CourseEditForm() {
                   }
 
                   return {
+                    ...(q._id ? { _id: q._id } : {}),
                     question: q.question,
                     questionImage: questionImageUrl,
                     options: q.options,
@@ -242,6 +243,7 @@ function CourseEditForm() {
               );
 
               return {
+                ...(ch._id ? { _id: ch._id } : {}),
                 title: ch.title,
                 description: ch.description,
                 pdf: pdfUrl,
@@ -254,6 +256,7 @@ function CourseEditForm() {
           );
 
           return {
+            ...(subject._id ? { _id: subject._id } : {}),
             title: subject.title,
             description: subject.description,
             chapters: processedChapters

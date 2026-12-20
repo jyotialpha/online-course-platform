@@ -255,7 +255,67 @@ class StudentController {
       for (const [pairKey, attempts] of groupedByChapter.entries()) {
         const [cId, chId] = pairKey.split(':');
         const course = courseMap.get(cId);
-        const chapterInfo = chapterMap.get(pairKey);
+        let chapterInfo = chapterMap.get(pairKey) || null;
+        let recoveredFromLegacy = false;
+
+        // Recover old chapter metadata when a previous course edit regenerated chapter _id
+        if (!chapterInfo && course && Array.isArray(course.subjects)) {
+          const sampleAttempt = attempts[0];
+          const expectedTotal = Number(sampleAttempt?.totalQuestions) || 0;
+          const allCourseChapters = [];
+          for (const subj of course.subjects) {
+            for (const ch of subj.chapters || []) {
+              allCourseChapters.push({ subjectTitle: subj.title || '', chapter: ch });
+            }
+          }
+
+          // Strategy 1: Match by snapshot title if saved on the attempt
+          if (sampleAttempt?.chapterTitle) {
+            chapterInfo =
+              allCourseChapters.find(
+                (entry) => entry.chapter.title === sampleAttempt.chapterTitle
+              ) || null;
+          }
+
+          // Strategy 2: Match by question count + overlapping selectedAnswer strings
+          if (!chapterInfo && expectedTotal > 0) {
+            const countMatches = allCourseChapters.filter(
+              (entry) => (entry.chapter.questions?.length || 0) === expectedTotal
+            );
+
+            if (countMatches.length === 1) {
+              chapterInfo = countMatches[0];
+              recoveredFromLegacy = true;
+            } else if (countMatches.length > 1) {
+              const selectedSet = new Set(
+                (sampleAttempt?.answers || [])
+                  .map((a) => a.selectedAnswer)
+                  .filter((val) => val && val !== 'Unanswered')
+              );
+              let bestMatch = null;
+              let bestHits = 0;
+              for (const entry of countMatches) {
+                const optionSet = new Set();
+                (entry.chapter.questions || []).forEach((q) => {
+                  (q.options || []).forEach((opt) => optionSet.add(opt));
+                });
+                let hits = 0;
+                selectedSet.forEach((val) => {
+                  if (optionSet.has(val)) hits++;
+                });
+                if (hits > bestHits) {
+                  bestHits = hits;
+                  bestMatch = entry;
+                }
+              }
+              if (bestMatch && bestHits > 0) {
+                chapterInfo = bestMatch;
+                recoveredFromLegacy = true;
+              }
+            }
+          }
+        }
+
         const chapterObj = chapterInfo?.chapter || null;
         const rankInfo = rankCache.get(pairKey) || {
           rank: null,
@@ -301,14 +361,20 @@ class StudentController {
             };
           });
 
+          const fallbackChapterTitle = attempt.chapterTitle
+            || (attempt.totalQuestions
+              ? `Previous Test (${attempt.totalQuestions} Questions)`
+              : 'Previous Test');
+
           enrichedAttempts.push({
             _id: attempt._id || `${pairKey}-${idx}`,
             courseId: cId,
-            courseTitle: course?.title || 'Deleted Course',
+            courseTitle: course?.title || attempt.courseTitle || 'Deleted Course',
             courseDeleted: Boolean(!course || course.isDeleted || course.status === 'deleted'),
-            subjectTitle: chapterInfo?.subjectTitle || '',
+            subjectTitle: chapterInfo?.subjectTitle || attempt.subjectTitle || '',
             chapterId: chId,
-            chapterTitle: chapterObj?.title || 'Unknown Chapter',
+            chapterTitle: chapterObj?.title || fallbackChapterTitle,
+            isLegacyChapterId: recoveredFromLegacy || !chapterObj,
             testDuration: Number(chapterObj?.testDuration) > 0 ? Number(chapterObj.testDuration) : 30,
             attemptNumber: attempt.attemptNumber || idx + 1,
             totalChapterAttempts: chronological.length,
