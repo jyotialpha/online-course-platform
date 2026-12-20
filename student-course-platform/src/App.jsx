@@ -11,6 +11,7 @@ import StudentDashboard from './pages/StudentDashboard';
 import StudentCourses from './pages/StudentCourses';
 import MyCourses from './pages/MyCourses';
 import MyInvoices from './pages/MyInvoices';
+import StudentProfile from './pages/StudentProfile';
 import CourseLearning from './pages/CourseLearning';
 import MockTest from './pages/MockTest';
 import PerformanceAnalytics from './components/student/PerformanceAnalytics';
@@ -116,6 +117,14 @@ function AppContent() {
               element={
                 <ProtectedRoute allowedRoles={['student']}>
                   <PerformanceAnalytics />
+                </ProtectedRoute>
+              }
+            />
+            <Route 
+              path="/student/profile" 
+              element={
+                <ProtectedRoute allowedRoles={['student']}>
+                  <StudentProfile />
                 </ProtectedRoute>
               }
             />

@@ -10,6 +10,10 @@ const userSchema = new mongoose.Schema({
     photoUrl: { type: String },
     email: { type: String }
   },
+  profile: {
+    name: { type: String, trim: true, maxlength: 80 },
+    studentClass: { type: String, trim: true, maxlength: 40 }
+  },
   role: { type: String, enum: ['student', 'admin'], default: 'student' },
   enrolledCourses: [{
     courseId: { type: mongoose.Schema.Types.ObjectId, ref: 'Course', required: true },

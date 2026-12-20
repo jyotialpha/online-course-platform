@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import { Award, Download, Printer, ShieldCheck, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Award, Download, Printer, X } from 'lucide-react';
+
+const LOGO_URL = '/linnetclasses-logo.jpg';
+const ORG_ADDRESS = 'Bhubaneswar, Odisha';
+const DIRECTOR_NAME = 'MANAS KUMAR SANKHUA';
+const DIRECTOR_TITLE = 'Director';
 
 const escapeHtml = (value) =>
   String(value ?? '')
@@ -18,6 +24,15 @@ const formatCertDate = (dateValue) => {
     year: 'numeric',
   });
 };
+
+const loadImage = (src) =>
+  new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
 
 const drawWrappedText = (ctx, text, x, y, maxWidth, lineHeight) => {
   const words = String(text || '').split(' ');
@@ -42,189 +57,296 @@ const CertificateModal = ({ isOpen, onClose, certificate }) => {
 
   if (!isOpen || !certificate) return null;
 
-  const orgName = certificate.organization || 'linnetclasses';
-  const isAchievement = certificate.certificateType === 'achievement' || certificate.bestScore >= 60;
-  const certHeading = isAchievement
-    ? 'Certificate of Achievement'
-    : 'Certificate of Participation';
+  const isAchievement =
+    certificate.certificateType === 'achievement' || certificate.bestScore >= 60;
+  const certSubtitle = isAchievement ? 'OF ACHIEVEMENT' : 'OF PARTICIPATION';
   const formattedDate = formatCertDate(certificate.issuedAt);
+  const scoreDisplay = `${certificate.bestScore}%`;
+  const rankDisplay = certificate.rank ? `#${certificate.rank}` : '—';
 
-  const handleDownloadPNG = () => {
+  const handleDownloadPNG = async () => {
     setDownloading(true);
     try {
-      const width = 1600;
-      const height = 1130;
+      // Exact A4 landscape ratio (297 x 210 mm) at high resolution
+      const W = 2100;
+      const H = 1485;
       const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
+      canvas.width = W;
+      canvas.height = H;
       const ctx = canvas.getContext('2d');
 
-      // Background
-      ctx.fillStyle = '#fffdf9';
-      ctx.fillRect(0, 0, width, height);
+      // Base warm white background
+      ctx.fillStyle = '#fffdf8';
+      ctx.fillRect(0, 0, W, H);
 
-      // Subtle corner tint gradients
-      const topGrad = ctx.createRadialGradient(width / 2, 0, 50, width / 2, 0, 900);
-      topGrad.addColorStop(0, 'rgba(79, 70, 229, 0.08)');
-      topGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.fillStyle = topGrad;
-      ctx.fillRect(0, 0, width, height);
+      // Subtle ivory radial wash
+      const bgGrad = ctx.createRadialGradient(W / 2, H / 2, 120, W / 2, H / 2, 1150);
+      bgGrad.addColorStop(0, '#ffffff');
+      bgGrad.addColorStop(1, '#f4f6fb');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, W, H);
 
-      // Outer border
-      ctx.strokeStyle = '#312e81';
-      ctx.lineWidth = 14;
-      ctx.strokeRect(36, 36, width - 72, height - 72);
-
-      // Inner gold accent border
-      ctx.strokeStyle = '#d97706';
-      ctx.lineWidth = 3;
-      ctx.strokeRect(58, 58, width - 116, height - 116);
-
-      // Corner ornaments
-      const drawCorner = (cx, cy) => {
-        ctx.fillStyle = '#d97706';
-        ctx.beginPath();
-        ctx.arc(cx, cy, 8, 0, Math.PI * 2);
-        ctx.fill();
-      };
-      drawCorner(58, 58);
-      drawCorner(width - 58, 58);
-      drawCorner(58, height - 58);
-      drawCorner(width - 58, height - 58);
-
-      // Organization badge
-      ctx.fillStyle = '#312e81';
-      ctx.font = 'bold 46px Georgia, serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(orgName, width / 2, 165);
-
-      ctx.fillStyle = '#d97706';
-      ctx.fillRect(width / 2 - 120, 188, 240, 4);
-
-      ctx.fillStyle = '#64748b';
-      ctx.font = '600 18px Arial, sans-serif';
-      ctx.fillText('ONLINE LEARNING & MOCK TEST ASSESSMENT', width / 2, 224);
-
-      // Certificate heading
-      ctx.fillStyle = '#0f172a';
-      ctx.font = 'bold 62px Georgia, serif';
-      ctx.fillText(certHeading, width / 2, 330);
-
-      ctx.fillStyle = '#475569';
-      ctx.font = 'italic 26px Georgia, serif';
-      ctx.fillText('This certificate is proudly presented to', width / 2, 405);
-
-      // Student name
-      ctx.fillStyle = '#312e81';
-      ctx.font = 'bold 66px Georgia, serif';
-      drawWrappedText(ctx, certificate.studentName, width / 2, 495, 1180, 74);
-
-      // Underline beneath name
-      ctx.strokeStyle = '#cbd5e1';
-      ctx.lineWidth = 2;
+      // Top-left geometric navy & orange ribbon
+      ctx.fillStyle = '#062a56';
       ctx.beginPath();
-      ctx.moveTo(width / 2 - 360, 526);
-      ctx.lineTo(width / 2 + 360, 526);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(460, 0);
+      ctx.lineTo(0, 340);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#f58216';
+      ctx.beginPath();
+      ctx.moveTo(0, 340);
+      ctx.lineTo(460, 0);
+      ctx.lineTo(525, 0);
+      ctx.lineTo(0, 390);
+      ctx.closePath();
+      ctx.fill();
+
+      // Bottom-right geometric navy & orange ribbon
+      ctx.fillStyle = '#062a56';
+      ctx.beginPath();
+      ctx.moveTo(W, H);
+      ctx.lineTo(W - 460, H);
+      ctx.lineTo(W, H - 340);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = '#f58216';
+      ctx.beginPath();
+      ctx.moveTo(W, H - 340);
+      ctx.lineTo(W - 460, H);
+      ctx.lineTo(W - 525, H);
+      ctx.lineTo(W, H - 390);
+      ctx.closePath();
+      ctx.fill();
+
+      // Top-right subtle gold accent corner
+      ctx.fillStyle = 'rgba(245, 130, 22, 0.12)';
+      ctx.beginPath();
+      ctx.moveTo(W, 0);
+      ctx.lineTo(W - 260, 0);
+      ctx.lineTo(W, 190);
+      ctx.closePath();
+      ctx.fill();
+
+      // Bottom-left subtle navy accent corner
+      ctx.fillStyle = 'rgba(6, 42, 86, 0.08)';
+      ctx.beginPath();
+      ctx.moveTo(0, H);
+      ctx.lineTo(260, H);
+      ctx.lineTo(0, H - 190);
+      ctx.closePath();
+      ctx.fill();
+
+      // Outer navy double border
+      ctx.strokeStyle = '#062a56';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(56, 56, W - 112, H - 112);
+
+      // Inner gold/orange border
+      ctx.strokeStyle = '#f58216';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(72, 72, W - 144, H - 144);
+
+      // Inner crisp white content plate
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.fillRect(88, 88, W - 176, H - 176);
+
+      // Load and draw Linnet Classes logo centered at top
+      const logoImg = await loadImage(LOGO_URL);
+      if (logoImg) {
+        const logoH = 195;
+        const logoW = (logoImg.width / logoImg.height) * logoH;
+        ctx.drawImage(logoImg, (W - logoW) / 2, 118, logoW, logoH);
+      } else {
+        ctx.fillStyle = '#062a56';
+        ctx.font = 'bold 58px Georgia, serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('Linnet Classes', W / 2, 230);
+      }
+
+      // Address pill beneath logo
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#475569';
+      ctx.font = '600 24px Arial, sans-serif';
+      ctx.fillText(ORG_ADDRESS.toUpperCase(), W / 2, 355);
+
+      // Divider line
+      ctx.fillStyle = '#f58216';
+      ctx.fillRect(W / 2 - 220, 380, 440, 4);
+
+      // CERTIFICATE heading
+      ctx.fillStyle = '#062a56';
+      ctx.font = 'bold 88px Georgia, serif';
+      ctx.fillText('CERTIFICATE', W / 2, 485);
+
+      // OF ACHIEVEMENT / PARTICIPATION
+      ctx.fillStyle = '#d97706';
+      ctx.font = 'bold 30px Arial, sans-serif';
+      ctx.fillText(certSubtitle, W / 2, 535);
+
+      // Presented to
+      ctx.fillStyle = '#475569';
+      ctx.font = 'italic 30px Georgia, serif';
+      ctx.fillText('This certificate is proudly presented to', W / 2, 608);
+
+      // Student Name
+      ctx.fillStyle = '#062a56';
+      ctx.font = 'bold 78px Georgia, serif';
+      drawWrappedText(ctx, certificate.studentName, W / 2, 712, 1500, 84);
+
+      // Gold underline beneath student name
+      ctx.strokeStyle = '#f58216';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(W / 2 - 420, 742);
+      ctx.lineTo(W / 2 + 420, 742);
       ctx.stroke();
 
-      // Body copy
-      ctx.fillStyle = '#334155';
-      ctx.font = '26px Arial, sans-serif';
-      const bodyText = isAchievement
-        ? `for successfully completing the chapter mock test "${certificate.chapterTitle}" under the course "${certificate.courseTitle}" with outstanding dedication.`
-        : `for actively participating in the chapter mock test "${certificate.chapterTitle}" under the course "${certificate.courseTitle}".`;
-      drawWrappedText(ctx, bodyText, width / 2, 595, 1120, 40);
+      // Optional Class
+      let descY = 815;
+      if (certificate.studentClass) {
+        ctx.fillStyle = '#062a56';
+        ctx.font = 'bold 30px Arial, sans-serif';
+        ctx.fillText(certificate.studentClass, W / 2, 792);
+        descY = 852;
+      }
 
-      // Metrics cards
+      // Description
+      ctx.fillStyle = '#334155';
+      ctx.font = '30px Arial, sans-serif';
+      const bodyText = isAchievement
+        ? `for successfully completing the mock test "${certificate.chapterTitle}" under the course "${certificate.courseTitle}".`
+        : `for actively participating in the mock test "${certificate.chapterTitle}" under the course "${certificate.courseTitle}".`;
+      drawWrappedText(ctx, bodyText, W / 2, descY, 1460, 44);
+
+      // Only 2 clean metric boxes: SCORE and RANK
       const metrics = [
-        { label: 'BEST SCORE', value: `${certificate.bestScore}% (${certificate.correctAnswers}/${certificate.totalQuestions})` },
-        { label: 'CLASS RANK', value: certificate.rank ? `#${certificate.rank} of ${certificate.totalParticipants}` : '—' },
-        { label: 'ATTEMPTS', value: `${certificate.attemptsCount}` },
+        { label: 'SCORE', value: scoreDisplay, accent: '#062a56' },
+        { label: 'RANK', value: rankDisplay, accent: '#d97706' },
       ];
       const boxW = 300;
-      const boxH = 110;
-      const gap = 40;
-      const startX = (width - (boxW * 3 + gap * 2)) / 2;
-      const boxY = 710;
+      const boxH = 122;
+      const gap = 56;
+      const startX = (W - (boxW * 2 + gap)) / 2;
+      const boxY = 948;
 
       metrics.forEach((m, i) => {
         const x = startX + i * (boxW + gap);
-        ctx.fillStyle = '#f8fafc';
-        ctx.strokeStyle = '#cbd5e1';
-        ctx.lineWidth = 2;
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = i === 0 ? '#062a56' : '#f58216';
+        ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.roundRect(x, boxY, boxW, boxH, 16);
+        ctx.roundRect(x, boxY, boxW, boxH, 14);
         ctx.fill();
         ctx.stroke();
 
         ctx.fillStyle = '#64748b';
-        ctx.font = 'bold 16px Arial, sans-serif';
-        ctx.fillText(m.label, x + boxW / 2, boxY + 38);
+        ctx.font = 'bold 20px Arial, sans-serif';
+        ctx.fillText(m.label, x + boxW / 2, boxY + 42);
 
-        ctx.fillStyle = '#0f172a';
-        ctx.font = 'bold 30px Arial, sans-serif';
-        ctx.fillText(m.value, x + boxW / 2, boxY + 80);
+        ctx.fillStyle = m.accent;
+        ctx.font = 'bold 46px Georgia, serif';
+        ctx.fillText(m.value, x + boxW / 2, boxY + 98);
       });
 
-      // Signature / Footer row
-      const sigY = 955;
-      ctx.strokeStyle = '#94a3b8';
+      // Signature & Seal Row
+      const sigY = 1255;
+
+      // Left: Date Issued
+      ctx.strokeStyle = '#062a56';
       ctx.lineWidth = 2;
-
-      // Left: Date
       ctx.beginPath();
-      ctx.moveTo(180, sigY);
-      ctx.lineTo(480, sigY);
+      ctx.moveTo(230, sigY);
+      ctx.lineTo(630, sigY);
       ctx.stroke();
-      ctx.fillStyle = '#0f172a';
+
+      ctx.fillStyle = '#062a56';
+      ctx.font = 'bold 28px Arial, sans-serif';
+      ctx.fillText(formattedDate, 430, sigY - 18);
+
+      ctx.fillStyle = '#64748b';
       ctx.font = 'bold 22px Arial, sans-serif';
-      ctx.fillText(formattedDate, 330, sigY - 14);
-      ctx.fillStyle = '#64748b';
-      ctx.font = '18px Arial, sans-serif';
-      ctx.fillText('Date Issued', 330, sigY + 28);
+      ctx.fillText('Date Issued', 430, sigY + 34);
 
-      // Center: Seal
+      // Center: Authentic Gold & Navy Seal
+      const sealX = W / 2;
+      const sealY = sigY - 18;
+      // Ribbon tails
+      ctx.fillStyle = '#062a56';
       ctx.beginPath();
-      ctx.arc(width / 2, sigY - 10, 56, 0, Math.PI * 2);
-      ctx.fillStyle = '#312e81';
+      ctx.moveTo(sealX - 36, sealY + 40);
+      ctx.lineTo(sealX - 66, sealY + 130);
+      ctx.lineTo(sealX - 28, sealY + 108);
+      ctx.lineTo(sealX - 2, sealY + 130);
+      ctx.closePath();
       ctx.fill();
+
+      ctx.fillStyle = '#f58216';
       ctx.beginPath();
-      ctx.arc(width / 2, sigY - 10, 46, 0, Math.PI * 2);
+      ctx.moveTo(sealX + 36, sealY + 40);
+      ctx.lineTo(sealX + 66, sealY + 130);
+      ctx.lineTo(sealX + 28, sealY + 108);
+      ctx.lineTo(sealX + 2, sealY + 130);
+      ctx.closePath();
+      ctx.fill();
+
+      // Seal outer ring
+      ctx.beginPath();
+      ctx.arc(sealX, sealY, 72, 0, Math.PI * 2);
+      ctx.fillStyle = '#062a56';
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = '#f58216';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(sealX, sealY, 56, 0, Math.PI * 2);
+      ctx.lineWidth = 2;
       ctx.strokeStyle = '#fbbf24';
-      ctx.lineWidth = 3;
       ctx.stroke();
+
       ctx.fillStyle = '#fbbf24';
-      ctx.font = 'bold 15px Arial, sans-serif';
-      ctx.fillText('VERIFIED', width / 2, sigY - 14);
+      ctx.font = 'bold 20px Arial, sans-serif';
+      ctx.fillText('VERIFIED', sealX, sealY - 6);
       ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 12px Arial, sans-serif';
-      ctx.fillText('CERTIFICATE', width / 2, sigY + 6);
+      ctx.font = 'bold 15px Arial, sans-serif';
+      ctx.fillText('EXCELLENCE', sealX, sealY + 18);
 
-      // Right: Organization signature
-      ctx.strokeStyle = '#94a3b8';
+      // Right: Director Signature
+      ctx.strokeStyle = '#062a56';
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(width - 480, sigY);
-      ctx.lineTo(width - 180, sigY);
+      ctx.moveTo(W - 630, sigY);
+      ctx.lineTo(W - 230, sigY);
       ctx.stroke();
-      ctx.fillStyle = '#312e81';
-      ctx.font = 'italic bold 26px Georgia, serif';
-      ctx.fillText(orgName, width - 330, sigY - 14);
-      ctx.fillStyle = '#64748b';
-      ctx.font = '18px Arial, sans-serif';
-      ctx.fillText('Authorized Organization', width - 330, sigY + 28);
 
-      // Certificate ID
-      ctx.fillStyle = '#94a3b8';
-      ctx.font = '16px monospace';
-      ctx.fillText(`Certificate ID: ${certificate.certificateId}`, width / 2, height - 78);
+      ctx.fillStyle = '#062a56';
+      ctx.font = 'italic bold 28px Georgia, serif';
+      ctx.fillText('Manas Kumar Sankhua', W - 430, sigY - 18);
+
+      ctx.fillStyle = '#062a56';
+      ctx.font = 'bold 22px Arial, sans-serif';
+      ctx.fillText(DIRECTOR_NAME, W - 430, sigY + 34);
+
+      ctx.fillStyle = '#d97706';
+      ctx.font = 'bold 20px Arial, sans-serif';
+      ctx.fillText(DIRECTOR_TITLE, W - 430, sigY + 62);
+
+      // Certificate ID at bottom
+      ctx.fillStyle = '#64748b';
+      ctx.font = '600 18px monospace';
+      ctx.fillText(`Certificate ID: ${certificate.certificateId}`, W / 2, H - 102);
 
       const link = document.createElement('a');
-      link.download = `${orgName}-certificate-${certificate.certificateId}.png`;
+      link.download = `LinnetClasses-Certificate-${certificate.certificateId}.png`;
       link.href = canvas.toDataURL('image/png');
       link.click();
     } catch (err) {
       console.error('Certificate download failed:', err);
-      alert('Could not download certificate. Please try Print / Save PDF instead.');
+      alert('Could not download certificate. Please try Print / Save as PDF instead.');
     } finally {
       setDownloading(false);
     }
@@ -237,79 +359,121 @@ const CertificateModal = ({ isOpen, onClose, certificate }) => {
       return;
     }
 
+    const absLogoUrl = `${window.location.origin}${LOGO_URL}`;
     const doc = printWin.document;
     doc.open();
     doc.write(`<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>${escapeHtml(orgName)} - ${escapeHtml(certHeading)}</title>
+  <title>Linnet Classes - Certificate</title>
   <style>
-    @page { size: landscape; margin: 12mm; }
-    * { box-sizing: border-box; }
-    body { margin: 0; font-family: Arial, sans-serif; background: #fff; color: #0f172a; }
-    .sheet { border: 10px solid #312e81; padding: 10px; }
-    .inner { border: 2px solid #d97706; padding: 36px 40px; text-align: center; background: #fffdf9; }
-    .org { font-family: Georgia, serif; font-size: 32px; font-weight: bold; color: #312e81; margin: 0; }
-    .line { width: 160px; height: 3px; background: #d97706; margin: 10px auto 8px; }
-    .sub { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: #64748b; margin-bottom: 24px; }
-    h1 { font-family: Georgia, serif; font-size: 40px; margin: 0 0 12px; color: #0f172a; }
-    .presented { font-family: Georgia, serif; font-style: italic; font-size: 18px; color: #475569; margin: 12px 0; }
-    .name { font-family: Georgia, serif; font-size: 42px; font-weight: bold; color: #312e81; border-bottom: 1px solid #cbd5e1; display: inline-block; padding: 4px 36px 8px; margin-bottom: 18px; }
-    .body { max-width: 680px; margin: 0 auto 28px; font-size: 16px; line-height: 1.6; color: #334155; }
-    .metrics { display: flex; justify-content: center; gap: 20px; margin-bottom: 36px; }
-    .box { border: 1px solid #cbd5e1; border-radius: 10px; background: #f8fafc; padding: 14px 24px; min-width: 170px; }
-    .box .lbl { font-size: 10px; font-weight: bold; letter-spacing: 1px; color: #64748b; }
-    .box .val { font-size: 20px; font-weight: bold; margin-top: 6px; color: #0f172a; }
-    .footer { display: flex; justify-content: space-between; align-items: flex-end; max-width: 760px; margin: 0 auto; }
-    .sig { width: 220px; border-top: 1px solid #94a3b8; padding-top: 8px; }
-    .sig strong { display: block; font-size: 15px; margin-bottom: 4px; color: #312e81; }
-    .sig span { font-size: 11px; color: #64748b; }
-    .cert-id { margin-top: 24px; font-family: monospace; font-size: 11px; color: #94a3b8; }
+    @page { size: A4 landscape; margin: 0; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    html, body { margin: 0; padding: 0; width: 297mm; height: 210mm; background: #fffdf8; font-family: Arial, sans-serif; color: #0f172a; }
+    .page { position: relative; width: 297mm; height: 210mm; overflow: hidden; background: radial-gradient(circle at 50% 50%, #ffffff 0%, #f4f6fb 100%); }
+    .ribbon-tl-navy { position: absolute; top: 0; left: 0; width: 0; height: 0; border-top: 48mm solid #062a56; border-right: 65mm solid transparent; z-index: 1; }
+    .ribbon-tl-orange { position: absolute; top: 0; left: 0; width: 0; height: 0; border-top: 56mm solid #f58216; border-right: 76mm solid transparent; z-index: 0; }
+    .ribbon-br-navy { position: absolute; bottom: 0; right: 0; width: 0; height: 0; border-bottom: 48mm solid #062a56; border-left: 65mm solid transparent; z-index: 1; }
+    .ribbon-br-orange { position: absolute; bottom: 0; right: 0; width: 0; height: 0; border-bottom: 56mm solid #f58216; border-left: 76mm solid transparent; z-index: 0; }
+    .frame-outer { position: relative; z-index: 2; margin: 8mm; height: calc(210mm - 16mm); border: 2px solid #062a56; padding: 2.5mm; }
+    .frame-inner { height: 100%; border: 1.5px solid #f58216; background: rgba(255,255,255,0.88); padding: 8mm 18mm 7mm; text-align: center; display: flex; flex-direction: column; justify-content: space-between; }
+    .logo { height: 25mm; width: auto; object-fit: contain; display: block; margin: 0 auto; }
+    .address { font-size: 9pt; font-weight: 700; letter-spacing: 2.2px; text-transform: uppercase; color: #475569; margin: 2mm 0 2mm; }
+    .bar { width: 58mm; height: 1.2mm; background: #f58216; margin: 0 auto 3mm; }
+    h1 { font-family: Georgia, serif; font-size: 30pt; letter-spacing: 4px; margin: 0; color: #062a56; }
+    .subtitle { font-size: 11pt; font-weight: 700; letter-spacing: 4px; color: #d97706; margin: 1.5mm 0 3.5mm; }
+    .presented { font-family: Georgia, serif; font-style: italic; font-size: 12pt; color: #475569; margin: 0; }
+    .name { font-family: Georgia, serif; font-size: 28pt; font-weight: 700; color: #062a56; border-bottom: 1.8px solid #f58216; display: inline-block; padding: 1mm 16mm 2mm; margin: 1.5mm 0; }
+    .cls { font-size: 11pt; font-weight: 700; color: #062a56; margin: 1mm 0 2mm; }
+    .body { max-width: 210mm; margin: 2mm auto 0; font-size: 11.5pt; line-height: 1.5; color: #334155; }
+    .metrics { display: flex; justify-content: center; gap: 10mm; margin: 4mm 0 2mm; }
+    .box { min-width: 44mm; border: 1.5px solid #062a56; border-radius: 3mm; background: #fff; padding: 3mm 6mm; }
+    .box.rank { border-color: #f58216; }
+    .box .lbl { font-size: 8pt; font-weight: 700; letter-spacing: 1.5px; color: #64748b; }
+    .box .val { font-family: Georgia, serif; font-size: 18pt; font-weight: 700; color: #062a56; margin-top: 1mm; }
+    .box.rank .val { color: #d97706; }
+    .footer { display: flex; align-items: flex-end; justify-content: space-between; padding: 0 12mm; margin-top: 2mm; }
+    .sig { width: 62mm; border-top: 1.2px solid #062a56; padding-top: 2mm; text-align: center; }
+    .sig .script { font-family: Georgia, serif; font-style: italic; font-weight: 700; font-size: 11pt; color: #062a56; margin-bottom: 2.5mm; }
+    .sig .title-main { font-size: 9pt; font-weight: 700; color: #062a56; margin: 0; }
+    .sig .title-sub { font-size: 8.5pt; font-weight: 700; color: #d97706; margin: 0.5mm 0 0; }
+    .sig .date-val { font-size: 11pt; font-weight: 700; color: #062a56; margin-bottom: 2.5mm; }
+    .sig .date-lbl { font-size: 8.5pt; font-weight: 700; color: #64748b; margin: 0; }
+    .seal { width: 22mm; height: 22mm; border-radius: 50%; background: #062a56; border: 2px solid #f58216; color: #fbbf24; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 6.5pt; font-weight: 700; letter-spacing: 0.6px; margin: 0 auto; }
+    .seal span { color: #fff; font-size: 5.5pt; margin-top: 0.5mm; }
+    .cert-id { font-family: monospace; font-size: 7.5pt; color: #64748b; margin: 2mm 0 0; }
   </style>
 </head>
 <body>
-  <div class="sheet">
-    <div class="inner">
-      <p class="org">${escapeHtml(orgName)}</p>
-      <div class="line"></div>
-      <p class="sub">Online Learning &amp; Mock Test Assessment</p>
-      <h1>${escapeHtml(certHeading)}</h1>
-      <p class="presented">This certificate is proudly presented to</p>
-      <div class="name">${escapeHtml(certificate.studentName)}</div>
-      <p class="body">
-        ${isAchievement ? 'For successfully completing' : 'For actively participating in'} the chapter mock test
-        <strong>&ldquo;${escapeHtml(certificate.chapterTitle)}&rdquo;</strong> under the course
-        <strong>&ldquo;${escapeHtml(certificate.courseTitle)}&rdquo;</strong>.
-      </p>
-      <div class="metrics">
-        <div class="box"><div class="lbl">BEST SCORE</div><div class="val">${escapeHtml(certificate.bestScore)}% (${escapeHtml(certificate.correctAnswers)}/${escapeHtml(certificate.totalQuestions)})</div></div>
-        <div class="box"><div class="lbl">CLASS RANK</div><div class="val">${certificate.rank ? `#${escapeHtml(certificate.rank)} of ${escapeHtml(certificate.totalParticipants)}` : '—'}</div></div>
-        <div class="box"><div class="lbl">ATTEMPTS</div><div class="val">${escapeHtml(certificate.attemptsCount)}</div></div>
+  <div class="page">
+    <div class="ribbon-tl-orange"></div>
+    <div class="ribbon-tl-navy"></div>
+    <div class="ribbon-br-orange"></div>
+    <div class="ribbon-br-navy"></div>
+    <div class="frame-outer">
+      <div class="frame-inner">
+        <div>
+          <img src="${escapeHtml(absLogoUrl)}" alt="Linnet Classes" class="logo" />
+          <p class="address">${escapeHtml(ORG_ADDRESS)}</p>
+          <div class="bar"></div>
+          <h1>CERTIFICATE</h1>
+          <p class="subtitle">${escapeHtml(certSubtitle)}</p>
+          <p class="presented">This certificate is proudly presented to</p>
+          <div class="name">${escapeHtml(certificate.studentName)}</div>
+          ${certificate.studentClass ? `<p class="cls">${escapeHtml(certificate.studentClass)}</p>` : ''}
+          <p class="body">
+            ${isAchievement ? 'For successfully completing' : 'For actively participating in'} the mock test
+            <strong>&ldquo;${escapeHtml(certificate.chapterTitle)}&rdquo;</strong> under the course
+            <strong>&ldquo;${escapeHtml(certificate.courseTitle)}&rdquo;</strong>.
+          </p>
+        </div>
+
+        <div class="metrics">
+          <div class="box">
+            <div class="lbl">SCORE</div>
+            <div class="val">${escapeHtml(scoreDisplay)}</div>
+          </div>
+          <div class="box rank">
+            <div class="lbl">RANK</div>
+            <div class="val">${escapeHtml(rankDisplay)}</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="footer">
+            <div class="sig">
+              <div class="date-val">${escapeHtml(formattedDate)}</div>
+              <p class="date-lbl">Date Issued</p>
+            </div>
+            <div class="seal">VERIFIED<span>EXCELLENCE</span></div>
+            <div class="sig">
+              <div class="script">Manas Kumar Sankhua</div>
+              <p class="title-main">${escapeHtml(DIRECTOR_NAME)}</p>
+              <p class="title-sub">${escapeHtml(DIRECTOR_TITLE)}</p>
+            </div>
+          </div>
+          <p class="cert-id">Certificate ID: ${escapeHtml(certificate.certificateId)}</p>
+        </div>
       </div>
-      <div class="footer">
-        <div class="sig"><strong>${escapeHtml(formattedDate)}</strong><span>Date Issued</span></div>
-        <div class="sig"><strong>${escapeHtml(orgName)}</strong><span>Authorized Organization</span></div>
-      </div>
-      <p class="cert-id">Certificate ID: ${escapeHtml(certificate.certificateId)}</p>
     </div>
   </div>
 </body>
 </html>`);
     doc.close();
     printWin.focus();
-    printWin.print();
+    setTimeout(() => printWin.print(), 350);
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
-      <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[94vh] overflow-y-auto shadow-2xl">
+    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
+      <div className="bg-white rounded-2xl max-w-5xl w-full max-h-[95vh] overflow-y-auto shadow-2xl">
         {/* Modal Header */}
-        <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-4 py-3 sm:px-6 flex items-center justify-between gap-2">
+        <div className="sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3 sm:px-6 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <Award className="w-5 h-5 text-amber-500 flex-shrink-0" />
             <h2 className="font-display text-base sm:text-lg font-bold text-slate-900 truncate">
-              Your Certificate
+              Linnet Classes Certificate (A4 Landscape)
             </h2>
           </div>
           <button
@@ -322,118 +486,179 @@ const CertificateModal = ({ isOpen, onClose, certificate }) => {
           </button>
         </div>
 
-        {/* Certificate Preview */}
-        <div className="p-3 sm:p-6">
-          <div className="border-[6px] sm:border-[10px] border-indigo-950 p-1.5 sm:p-2.5 bg-white shadow-lg">
-            <div className="border-2 border-amber-500 bg-[#fffdf9] px-4 py-7 sm:px-10 sm:py-10 text-center">
-              <p className="font-serif text-xl sm:text-3xl font-bold text-indigo-950 tracking-wide">
-                {orgName}
-              </p>
-              <div className="w-28 sm:w-40 h-0.5 bg-amber-500 mx-auto my-2" />
-              <p className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">
-                Online Learning &amp; Mock Test Assessment
-              </p>
+        {/* A4 Landscape Rectangle Preview */}
+        <div className="p-3 sm:p-6 bg-slate-100">
+          <div className="relative w-full aspect-[297/210] max-w-[920px] mx-auto overflow-hidden shadow-2xl bg-[#fffdf8]">
+            {/* Top-left diagonal Navy & Orange ribbons */}
+            <div
+              className="absolute top-0 left-0 w-[26%] h-[27%] bg-[#f58216]"
+              style={{ clipPath: 'polygon(0 0, 100% 0, 0 100%)' }}
+              aria-hidden="true"
+            />
+            <div
+              className="absolute top-0 left-0 w-[22.5%] h-[23.5%] bg-[#062a56]"
+              style={{ clipPath: 'polygon(0 0, 100% 0, 0 100%)' }}
+              aria-hidden="true"
+            />
 
-              <h3 className="font-serif text-2xl sm:text-4xl font-bold text-slate-900 mt-5 sm:mt-7 leading-tight">
-                {certHeading}
-              </h3>
+            {/* Bottom-right diagonal Navy & Orange ribbons */}
+            <div
+              className="absolute bottom-0 right-0 w-[26%] h-[27%] bg-[#f58216]"
+              style={{ clipPath: 'polygon(100% 0, 100% 100%, 0 100%)' }}
+              aria-hidden="true"
+            />
+            <div
+              className="absolute bottom-0 right-0 w-[22.5%] h-[23.5%] bg-[#062a56]"
+              style={{ clipPath: 'polygon(100% 0, 100% 100%, 0 100%)' }}
+              aria-hidden="true"
+            />
 
-              <p className="font-serif italic text-sm sm:text-base text-slate-500 mt-3 sm:mt-4">
-                This certificate is proudly presented to
-              </p>
+            {/* Outer & inner double frame */}
+            <div className="relative z-10 h-full p-[2.6%]">
+              <div className="h-full border-2 border-[#062a56] p-[0.9%]">
+                <div className="h-full border border-[#f58216] bg-white/88 px-[5%] py-[3.2%] flex flex-col justify-between text-center">
+                  {/* Top: Logo & Address */}
+                  <div>
+                    <img
+                      src={LOGO_URL}
+                      alt="Linnet Classes"
+                      className="h-9 sm:h-16 md:h-20 w-auto mx-auto object-contain"
+                    />
+                    <p className="text-[7px] sm:text-[10px] md:text-xs font-bold uppercase tracking-[0.2em] text-slate-600 mt-1">
+                      {ORG_ADDRESS}
+                    </p>
+                    <div className="w-16 sm:w-32 h-[2px] sm:h-[3px] bg-[#f58216] mx-auto mt-1 sm:mt-1.5" />
 
-              <p className="font-serif text-2xl sm:text-4xl font-bold text-indigo-900 border-b border-slate-300 inline-block px-4 sm:px-10 pb-1.5 mt-2 break-words max-w-full">
-                {certificate.studentName}
-              </p>
+                    <h3 className="font-serif text-lg sm:text-3xl md:text-[2.6rem] font-bold tracking-[0.12em] text-[#062a56] leading-tight mt-1.5 sm:mt-3">
+                      CERTIFICATE
+                    </h3>
+                    <p className="text-[7px] sm:text-xs font-bold tracking-[0.25em] text-[#d97706] mt-0.5">
+                      {certSubtitle}
+                    </p>
+                  </div>
 
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-xl mx-auto mt-4">
-                {isAchievement
-                  ? 'For successfully completing'
-                  : 'For actively participating in'}{' '}
-                the chapter mock test{' '}
-                <strong className="text-slate-900">&ldquo;{certificate.chapterTitle}&rdquo;</strong>{' '}
-                under the course{' '}
-                <strong className="text-slate-900">&ldquo;{certificate.courseTitle}&rdquo;</strong>.
-              </p>
+                  {/* Middle: Student Name, Description & 2 Boxes (Score + Rank) */}
+                  <div className="my-1 sm:my-2">
+                    <p className="font-serif italic text-[8px] sm:text-xs md:text-sm text-slate-500">
+                      This certificate is proudly presented to
+                    </p>
+                    <p className="font-serif text-base sm:text-3xl md:text-4xl font-bold text-[#062a56] border-b sm:border-b-2 border-[#f58216] inline-block px-3 sm:px-10 pb-0.5 sm:pb-1 mt-0.5 max-w-[92%] truncate">
+                      {certificate.studentName}
+                    </p>
+                    {certificate.studentClass && (
+                      <p className="text-[8px] sm:text-xs font-bold text-[#062a56] mt-0.5 sm:mt-1">
+                        {certificate.studentClass}
+                      </p>
+                    )}
 
-              {/* Score / Rank / Attempts */}
-              <div className="grid grid-cols-3 gap-2 sm:gap-4 max-w-lg mx-auto mt-6">
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 sm:p-3">
-                  <p className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    Best Score
-                  </p>
-                  <p className="text-sm sm:text-lg font-extrabold text-slate-900 tabular-nums mt-0.5">
-                    {certificate.bestScore}%
-                  </p>
-                  <p className="text-[10px] text-slate-500 tabular-nums">
-                    {certificate.correctAnswers}/{certificate.totalQuestions}
-                  </p>
-                </div>
+                    <p className="text-[7px] sm:text-xs md:text-sm text-slate-600 leading-snug sm:leading-relaxed max-w-xl mx-auto mt-1 sm:mt-2 line-clamp-2">
+                      {isAchievement
+                        ? 'For successfully completing'
+                        : 'For actively participating in'}{' '}
+                      the mock test{' '}
+                      <strong className="text-slate-900">&ldquo;{certificate.chapterTitle}&rdquo;</strong>{' '}
+                      under the course{' '}
+                      <strong className="text-slate-900">&ldquo;{certificate.courseTitle}&rdquo;</strong>.
+                    </p>
 
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 sm:p-3">
-                  <p className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    Class Rank
-                  </p>
-                  <p className="text-sm sm:text-lg font-extrabold text-indigo-700 tabular-nums mt-0.5">
-                    {certificate.rank ? `#${certificate.rank}` : '—'}
-                  </p>
-                  <p className="text-[10px] text-slate-500">
-                    of {certificate.totalParticipants}
-                  </p>
-                </div>
+                    {/* SCORE and RANK ONLY (no Attempts, no "of N") */}
+                    <div className="flex items-center justify-center gap-3 sm:gap-6 mt-2 sm:mt-4">
+                      <div className="min-w-[64px] sm:min-w-[125px] rounded-lg border sm:border-2 border-[#062a56] bg-white px-2.5 py-1 sm:px-5 sm:py-2">
+                        <p className="text-[6px] sm:text-[9px] font-bold uppercase tracking-widest text-slate-500">
+                          Score
+                        </p>
+                        <p className="font-serif text-xs sm:text-xl md:text-2xl font-bold text-[#062a56] tabular-nums leading-tight">
+                          {scoreDisplay}
+                        </p>
+                      </div>
 
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 sm:p-3">
-                  <p className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    Attempts
-                  </p>
-                  <p className="text-sm sm:text-lg font-extrabold text-slate-900 tabular-nums mt-0.5">
-                    {certificate.attemptsCount}
-                  </p>
-                  <p className="text-[10px] text-slate-500">recorded</p>
+                      <div className="min-w-[64px] sm:min-w-[125px] rounded-lg border sm:border-2 border-[#f58216] bg-white px-2.5 py-1 sm:px-5 sm:py-2">
+                        <p className="text-[6px] sm:text-[9px] font-bold uppercase tracking-widest text-slate-500">
+                          Rank
+                        </p>
+                        <p className="font-serif text-xs sm:text-xl md:text-2xl font-bold text-[#d97706] tabular-nums leading-tight">
+                          {rankDisplay}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Bottom: Date | Seal | Director (MANAS KUMAR SANKHUA) */}
+                  <div>
+                    <div className="grid grid-cols-3 items-end gap-2 sm:gap-6 px-2 sm:px-8">
+                      <div className="border-t border-[#062a56] pt-1 text-center">
+                        <p className="text-[7px] sm:text-xs font-bold text-[#062a56] truncate">
+                          {formattedDate}
+                        </p>
+                        <p className="text-[6px] sm:text-[10px] font-semibold text-slate-500">
+                          Date Issued
+                        </p>
+                      </div>
+
+                      <div className="flex justify-center">
+                        <div className="w-9 h-9 sm:w-14 sm:h-14 md:w-16 md:h-16 rounded-full bg-[#062a56] border-2 sm:border-[3px] border-[#f58216] flex flex-col items-center justify-center shadow">
+                          <span className="text-[5px] sm:text-[7px] font-bold tracking-wider text-amber-300 leading-none">
+                            VERIFIED
+                          </span>
+                          <span className="text-[4.5px] sm:text-[6px] font-bold tracking-wider text-white mt-0.5 leading-none">
+                            EXCELLENCE
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="border-t border-[#062a56] pt-1 text-center">
+                        <p className="font-serif italic text-[7px] sm:text-xs font-bold text-[#062a56] truncate">
+                          Manas Kumar Sankhua
+                        </p>
+                        <p className="text-[6px] sm:text-[9px] font-extrabold text-[#062a56] leading-tight">
+                          {DIRECTOR_NAME}
+                        </p>
+                        <p className="text-[6px] sm:text-[9px] font-bold text-[#d97706] leading-tight">
+                          {DIRECTOR_TITLE}
+                        </p>
+                      </div>
+                    </div>
+
+                    <p className="text-[5.5px] sm:text-[9px] font-mono text-slate-400 mt-1 sm:mt-2">
+                      Certificate ID: {certificate.certificateId}
+                    </p>
+                  </div>
                 </div>
               </div>
-
-              {/* Signatures */}
-              <div className="mt-7 sm:mt-9 grid grid-cols-2 gap-4 sm:gap-10 max-w-md mx-auto items-end">
-                <div className="border-t border-slate-300 pt-2">
-                  <p className="text-xs sm:text-sm font-bold text-slate-900">{formattedDate}</p>
-                  <p className="text-[10px] sm:text-[11px] text-slate-500">Date Issued</p>
-                </div>
-                <div className="border-t border-slate-300 pt-2">
-                  <p className="font-serif italic font-bold text-sm sm:text-base text-indigo-900">
-                    {orgName}
-                  </p>
-                  <p className="text-[10px] sm:text-[11px] text-slate-500">Organization</p>
-                </div>
-              </div>
-
-              <p className="mt-5 inline-flex items-center gap-1 text-[10px] font-mono text-slate-400">
-                <ShieldCheck className="w-3 h-3 text-emerald-500" />
-                ID: {certificate.certificateId}
-              </p>
             </div>
           </div>
 
           {/* Actions */}
-          <div className="mt-5 flex flex-col sm:flex-row gap-2.5">
+          <div className="mt-4 sm:mt-5 flex flex-col sm:flex-row gap-2.5 max-w-[920px] mx-auto">
             <button
               type="button"
               onClick={handleDownloadPNG}
               disabled={downloading}
-              className="flex-1 min-h-[48px] px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm disabled:opacity-60 transition"
+              className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#062a56] hover:bg-[#0a3c78] active:scale-[0.98] text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm disabled:opacity-60 transition"
             >
               <Download className="w-4 h-4" />
-              {downloading ? 'Preparing PNG...' : 'Download Certificate (PNG)'}
+              {downloading ? 'Preparing A4 Certificate...' : 'Download Certificate (PNG)'}
             </button>
             <button
               type="button"
               onClick={handlePrint}
-              className="flex-1 min-h-[48px] px-5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 active:scale-[0.98] text-slate-700 text-sm font-semibold flex items-center justify-center gap-2 transition"
+              className="flex-1 min-h-[48px] px-5 rounded-xl bg-[#f58216] hover:bg-[#e0730e] active:scale-[0.98] text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm transition"
             >
               <Printer className="w-4 h-4" />
-              Print / Save as PDF
+              Print / Save A4 PDF
             </button>
           </div>
+
+          <p className="mt-3 text-center text-xs text-slate-500">
+            Wrong name or class?{' '}
+            <Link
+              to="/student/profile"
+              onClick={onClose}
+              className="font-semibold text-indigo-600 hover:text-indigo-700 underline underline-offset-2"
+            >
+              Update it in My Profile
+            </Link>
+          </p>
         </div>
       </div>
     </div>
@@ -441,4 +666,3 @@ const CertificateModal = ({ isOpen, onClose, certificate }) => {
 };
 
 export default CertificateModal;
-

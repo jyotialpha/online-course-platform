@@ -217,6 +217,12 @@ router.post('/google-signin', loginLimiter, async (req, res) => {
       user: {
         id: user._id,
         role: user.role,
+        name: user.profile?.name || user.googleProfile?.name || '',
+        studentClass: user.profile?.studentClass || '',
+        profile: {
+          name: user.profile?.name || '',
+          studentClass: user.profile?.studentClass || ''
+        },
         googleProfile: {
           name: user.googleProfile.name,
           photoUrl: user.googleProfile.photoUrl,

@@ -597,6 +597,7 @@ function MockTest() {
                             )}
                           </p>
                           <p className="text-[11px] text-slate-500 tabular-nums">
+                            {entry.studentClass ? `${entry.studentClass} · ` : ''}
                             {entry.attempts} {entry.attempts === 1 ? 'attempt' : 'attempts'} &middot;{' '}
                             {formatTime(entry.timeSpent)}
                           </p>

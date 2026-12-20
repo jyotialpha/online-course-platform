@@ -2,16 +2,18 @@ import { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { 
-  Users, 
-  Search, 
+import {
+  Users,
+  Search,
   Eye,
   BookOpen,
   Calendar,
   Mail,
   User,
   SortAsc,
-  SortDesc
+  SortDesc,
+  GraduationCap,
+  Target,
 } from 'lucide-react';
 import { API_BASE_URL } from '../../config/api';
 
@@ -23,40 +25,41 @@ const StudentDetails = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState('createdAt');
   const [sortOrder, setSortOrder] = useState('desc');
-  
-  // Pagination state
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalStudents, setTotalStudents] = useState(0);
   const [pageSize, setPageSize] = useState(10);
   const [paginationLoading, setPaginationLoading] = useState(false);
 
-  // Redirect if not admin
-  if (!user.isAuthenticated || user.role !== 'admin') {
-    navigate('/login');
-    return null;
-  }
+  const isAdmin = user.isAuthenticated && user.role === 'admin';
 
   useEffect(() => {
-    fetchStudents(1, '', 'createdAt', 'desc');
-  }, []);
+    if (!isAdmin) {
+      navigate('/login');
+      return;
+    }
+    fetchStudents(1, '', 'createdAt', 'desc', 10);
+  }, [isAdmin, navigate]);
 
-  const fetchStudents = async (page = 1, search = searchTerm, sort = sortBy, order = sortOrder, limit = pageSize) => {
+  const fetchStudents = async (
+    page = 1,
+    search = searchTerm,
+    sort = sortBy,
+    order = sortOrder,
+    limit = pageSize
+  ) => {
     try {
       const token = localStorage.getItem('token');
-      
       const params = new URLSearchParams({
         page: page.toString(),
         limit: limit.toString(),
         search: search || '',
         sortBy: sort || 'createdAt',
-        sortOrder: order || 'desc'
+        sortOrder: order || 'desc',
       });
-      
+
       const response = await fetch(`${API_BASE_URL}/api/admin/students?${params}`, {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
+        headers: { Authorization: `Bearer ${token}` },
         credentials: 'include',
       });
 
@@ -111,267 +114,282 @@ const StudentDetails = () => {
     handleSort(sortBy, newOrder);
   };
 
-  const formatDate = (dateString) => {
-    return new Date(dateString).toLocaleDateString('en-IN', {
+  const formatDate = (dateString) =>
+    new Date(dateString).toLocaleDateString('en-IN', {
       year: 'numeric',
       month: 'short',
-      day: 'numeric'
+      day: 'numeric',
     });
-  };
+
+  if (!isAdmin) return null;
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">Student Details</h1>
-          <p className="mt-2 text-gray-600">Manage and view student information and course enrollments.</p>
+    <div className="min-h-screen bg-slate-50">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+        <div className="mb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">Student Details</h1>
+            <p className="mt-1 text-sm text-slate-600">
+              View student profiles, enrollments, all test attempts, scores, and class ranks.
+            </p>
+          </div>
+          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white border border-slate-200 shadow-sm text-sm font-semibold text-slate-700 self-start">
+            <Users className="h-4 w-4 text-indigo-600" />
+            <span>{totalStudents} Total Students</span>
+          </div>
         </div>
 
-        {/* Student Management Section */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
-          <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6">
-            <h2 className="text-xl font-semibold text-gray-900 mb-4 sm:mb-0">All Students</h2>
-            <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
-              {/* Search */}
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-gray-400" />
+        {/* Management Card */}
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+          <div className="p-4 sm:p-6 border-b border-slate-100 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+            <h2 className="text-lg font-semibold text-slate-900">All Students</h2>
+            <div className="flex flex-col sm:flex-row gap-2.5 w-full sm:w-auto">
+              <div className="relative flex-1 sm:w-72">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
                 <input
                   type="text"
                   value={searchTerm}
                   onChange={(e) => handleSearch(e.target.value)}
-                  placeholder="Search students..."
-                  className="pl-10 pr-4 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent w-full sm:w-64"
+                  placeholder="Search by name, class, or email..."
+                  className="pl-9 pr-4 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 w-full"
                 />
               </div>
-              
-              {/* Sort */}
+
               <div className="flex items-center gap-2">
                 <select
                   value={sortBy}
                   onChange={(e) => handleSort(e.target.value, sortOrder)}
-                  className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  className="px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 >
                   <option value="createdAt">Join Date</option>
-                  <option value="googleProfile.name">Name</option>
+                  <option value="profile.name">Profile Name</option>
+                  <option value="googleProfile.name">Google Name</option>
                   <option value="googleProfile.email">Email</option>
                 </select>
                 <button
                   onClick={toggleSortOrder}
-                  className="p-2 border border-gray-300 rounded-md hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  aria-label="Toggle sort order"
+                  className="p-2 border border-slate-300 rounded-lg hover:bg-slate-50"
                 >
-                  {sortOrder === 'asc' ? <SortAsc className="h-4 w-4" /> : <SortDesc className="h-4 w-4" />}
+                  {sortOrder === 'asc' ? (
+                    <SortAsc className="h-4 w-4 text-slate-600" />
+                  ) : (
+                    <SortDesc className="h-4 w-4 text-slate-600" />
+                  )}
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Student List */}
           {loading ? (
-            <div className="flex justify-center items-center py-12">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+            <div className="flex justify-center items-center py-14">
+              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600" />
             </div>
           ) : students.length === 0 ? (
-            <div className="text-center py-12">
-              <Users className="mx-auto h-12 w-12 text-gray-400" />
-              <h3 className="mt-2 text-sm font-medium text-gray-900">No students found</h3>
-              <p className="mt-1 text-sm text-gray-500">
+            <div className="text-center py-14 px-4">
+              <Users className="mx-auto h-12 w-12 text-slate-300" />
+              <h3 className="mt-2 text-sm font-semibold text-slate-900">No students found</h3>
+              <p className="mt-1 text-sm text-slate-500">
                 {searchTerm ? 'Try adjusting your search terms.' : 'No students have registered yet.'}
               </p>
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="min-w-full divide-y divide-gray-200">
-                <thead className="bg-gray-50">
+              <table className="min-w-full divide-y divide-slate-200">
+                <thead className="bg-slate-50">
                   <tr>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
+                    <th className="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
                       Student
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Enrolled Courses
+                    <th className="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                      Class
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Join Date
+                    <th className="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                      Courses
                     </th>
-                    <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                      Actions
+                    <th className="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                      Tests &amp; Score
+                    </th>
+                    <th className="px-5 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                      Joined
+                    </th>
+                    <th className="px-5 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                      Details
                     </th>
                   </tr>
                 </thead>
-                <tbody className="bg-white divide-y divide-gray-200">
-                  {students.map((student) => (
-                    <motion.tr 
-                      key={student._id} 
-                      className="hover:bg-gray-50"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ duration: 0.2 }}
-                    >
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="flex items-center">
-                          <div className="flex-shrink-0 h-12 w-12">
-                            {student.googleProfile?.photoUrl ? (
-                              <img 
-                                className="h-12 w-12 rounded-full object-cover" 
-                                src={student.googleProfile.photoUrl} 
-                                alt={student.googleProfile?.name || 'Student'}
-                              />
-                            ) : (
-                              <div className="h-12 w-12 rounded-full bg-blue-100 flex items-center justify-center">
-                                <User className="h-6 w-6 text-blue-600" />
+                <tbody className="bg-white divide-y divide-slate-100">
+                  {students.map((student) => {
+                    const displayName =
+                      student.profile?.name ||
+                      student.googleProfile?.name ||
+                      student.email ||
+                      'Unknown';
+                    const studentClass = student.profile?.studentClass || '';
+                    const attempts = student.testSummary?.totalAttempts || 0;
+                    const avgScore = student.testSummary?.averageScore || 0;
+                    const bestScore = student.testSummary?.bestScore || 0;
+
+                    return (
+                      <motion.tr
+                        key={student._id}
+                        className="hover:bg-slate-50 cursor-pointer transition-colors"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        onClick={() => navigate(`/admin/student/${student._id}`)}
+                      >
+                        <td className="px-5 py-4 whitespace-nowrap">
+                          <div className="flex items-center">
+                            <div className="flex-shrink-0 h-10 w-10">
+                              {student.googleProfile?.photoUrl ? (
+                                <img
+                                  className="h-10 w-10 rounded-full object-cover"
+                                  src={student.googleProfile.photoUrl}
+                                  alt={displayName}
+                                />
+                              ) : (
+                                <div className="h-10 w-10 rounded-full bg-indigo-100 flex items-center justify-center">
+                                  <User className="h-5 w-5 text-indigo-600" />
+                                </div>
+                              )}
+                            </div>
+                            <div className="ml-3">
+                              <div className="text-sm font-semibold text-slate-900">
+                                {displayName}
                               </div>
-                            )}
-                          </div>
-                          <div className="ml-4">
-                            <div className="text-sm font-medium text-gray-900">
-                              {student.googleProfile?.name || student.email || 'Unknown'}
-                            </div>
-                            <div className="text-sm text-gray-500 flex items-center">
-                              <Mail className="h-3 w-3 mr-1" />
-                              {student.googleProfile?.email || student.email || 'No email'}
+                              <div className="text-xs text-slate-500 flex items-center gap-1">
+                                <Mail className="h-3 w-3" />
+                                {student.googleProfile?.email || student.email || 'No email'}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="flex items-center">
-                          <BookOpen className="h-4 w-4 text-gray-400 mr-2" />
-                          <span className="text-sm text-gray-900">
-                            {student.enrolledCourses?.length || 0} courses
-                          </span>
-                        </div>
-                        {student.enrolledCourses?.length > 0 && (
-                          <div className="text-xs text-gray-500 mt-1">
-                            Latest: {student.enrolledCourses[student.enrolledCourses.length - 1]?.courseId?.title || 'Unknown'}
+                        </td>
+
+                        <td className="px-5 py-4 whitespace-nowrap">
+                          {studentClass ? (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-xs font-semibold">
+                              <GraduationCap className="h-3 w-3" />
+                              {studentClass}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-400">Not set</span>
+                          )}
+                        </td>
+
+                        <td className="px-5 py-4 whitespace-nowrap">
+                          <div className="flex items-center text-sm text-slate-900 font-medium">
+                            <BookOpen className="h-4 w-4 text-slate-400 mr-1.5" />
+                            {student.enrolledCourses?.length || 0}
                           </div>
-                        )}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="flex items-center text-sm text-gray-500">
-                          <Calendar className="h-3 w-3 mr-1" />
-                          {formatDate(student.createdAt)}
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                        <button
-                          onClick={() => navigate(`/admin/student/${student._id}`)}
-                          className="text-blue-600 hover:text-blue-900 p-1"
-                          title="View Student Details"
-                        >
-                          <Eye className="h-4 w-4" />
-                        </button>
-                      </td>
-                    </motion.tr>
-                  ))}
+                        </td>
+
+                        <td className="px-5 py-4 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5 text-sm font-medium text-slate-900">
+                            <Target className="h-4 w-4 text-emerald-500" />
+                            <span>{attempts} attempts</span>
+                          </div>
+                          {attempts > 0 && (
+                            <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                              Avg {avgScore}% &middot; Best {bestScore}%
+                            </p>
+                          )}
+                        </td>
+
+                        <td className="px-5 py-4 whitespace-nowrap">
+                          <div className="flex items-center text-xs text-slate-500">
+                            <Calendar className="h-3 w-3 mr-1" />
+                            {formatDate(student.createdAt)}
+                          </div>
+                        </td>
+
+                        <td className="px-5 py-4 whitespace-nowrap text-right">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigate(`/admin/student/${student._id}`);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition"
+                          >
+                            <Eye className="h-3.5 w-3.5" />
+                            View All
+                          </button>
+                        </td>
+                      </motion.tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           )}
         </div>
 
-        {/* Pagination Controls */}
+        {/* Pagination */}
         {totalPages > 1 && (
-          <div className="mt-6 flex items-center justify-between relative">
+          <div className="mt-6 flex flex-col sm:flex-row items-center justify-between gap-4 relative">
             {paginationLoading && (
-              <div className="absolute inset-0 bg-white bg-opacity-75 flex items-center justify-center rounded-lg">
-                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600"></div>
+              <div className="absolute inset-0 bg-white/75 flex items-center justify-center rounded-lg">
+                <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-indigo-600" />
               </div>
             )}
-            
-            <div className="flex items-center space-x-4">
-              <div className="flex items-center space-x-2">
-                <span className="text-sm text-gray-700">Show:</span>
+
+            <div className="flex items-center gap-3 text-sm text-slate-600">
+              <div className="flex items-center gap-2">
+                <span>Show:</span>
                 <select
                   value={pageSize}
-                  onChange={(e) => handlePageSizeChange(parseInt(e.target.value))}
-                  className="px-2 py-1 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  onChange={(e) => handlePageSizeChange(parseInt(e.target.value, 10))}
+                  className="px-2 py-1 border border-slate-300 rounded-md text-sm"
                 >
                   <option value={5}>5</option>
                   <option value={10}>10</option>
                   <option value={20}>20</option>
                   <option value={50}>50</option>
                 </select>
-                <span className="text-sm text-gray-700">per page</span>
               </div>
-              
-              <div className="text-sm text-gray-700">
-                Showing {((currentPage - 1) * pageSize) + 1} to {Math.min(currentPage * pageSize, totalStudents)} of {totalStudents} students
-              </div>
+              <span>
+                {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, totalStudents)} of{' '}
+                {totalStudents}
+              </span>
             </div>
 
-            <div className="flex items-center space-x-2">
+            <div className="flex items-center gap-1.5">
               <button
                 onClick={() => handlePageChange(currentPage - 1)}
                 disabled={currentPage === 1 || paginationLoading}
-                className="px-3 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-3 py-1.5 text-sm font-medium bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50"
               >
                 Previous
               </button>
-
-              <div className="flex items-center space-x-1">
-                {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                  let pageNum;
-                  if (totalPages <= 5) {
-                    pageNum = i + 1;
-                  } else if (currentPage <= 3) {
-                    pageNum = i + 1;
-                  } else if (currentPage >= totalPages - 2) {
-                    pageNum = totalPages - 4 + i;
-                  } else {
-                    pageNum = currentPage - 2 + i;
-                  }
-                  
-                  return (
-                    <button
-                      key={pageNum}
-                      onClick={() => handlePageChange(pageNum)}
-                      className={`px-3 py-2 text-sm font-medium rounded-md ${
-                        currentPage === pageNum
-                          ? 'bg-blue-600 text-white'
-                          : 'text-gray-500 bg-white border border-gray-300 hover:bg-gray-50'
-                      }`}
-                    >
-                      {pageNum}
-                    </button>
-                  );
-                })}
-              </div>
-
+              {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                let pageNum;
+                if (totalPages <= 5 || currentPage <= 3) pageNum = i + 1;
+                else if (currentPage >= totalPages - 2) pageNum = totalPages - 4 + i;
+                else pageNum = currentPage - 2 + i;
+                return (
+                  <button
+                    key={pageNum}
+                    onClick={() => handlePageChange(pageNum)}
+                    className={`px-3 py-1.5 text-sm font-medium rounded-md ${
+                      currentPage === pageNum
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-white text-slate-600 border border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    {pageNum}
+                  </button>
+                );
+              })}
               <button
                 onClick={() => handlePageChange(currentPage + 1)}
                 disabled={currentPage === totalPages || paginationLoading}
-                className="px-3 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-300 rounded-md hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-3 py-1.5 text-sm font-medium bg-white border border-slate-300 rounded-md hover:bg-slate-50 disabled:opacity-50"
               >
                 Next
               </button>
             </div>
           </div>
         )}
-
-        {/* Stats Section */}
-        <div className="mt-12">
-          <h2 className="text-xl font-semibold text-gray-900 mb-6">Student Statistics</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <motion.div 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.3 }}
-              className="bg-white p-6 rounded-xl shadow-sm border border-gray-200"
-            >
-              <div className="flex items-center">
-                <div className="p-3 rounded-full bg-green-50 text-green-600 mr-4">
-                  <Users className="h-6 w-6" />
-                </div>
-                <div>
-                  <p className="text-sm font-medium text-gray-500">Total Students</p>
-                  <p className="text-2xl font-semibold text-gray-900">{totalStudents}</p>
-                  {totalPages > 1 && (
-                    <p className="text-xs text-gray-400">Page {currentPage} of {totalPages}</p>
-                  )}
-                </div>
-              </div>
-            </motion.div>
-          </div>
-        </div>
       </div>
     </div>
   );

@@ -32,7 +32,7 @@ const computeChapterRanking = async (courseId, chapterId, currentUserId) => {
     role: 'student',
     'enrolledCourses.courseId': courseObjectId
   })
-    .select('googleProfile.name username testResults')
+    .select('profile googleProfile.name username testResults')
     .lean();
 
   const totalEnrolled = enrolledStudents.length;
@@ -55,10 +55,12 @@ const computeChapterRanking = async (courseId, chapterId, currentUserId) => {
 
     if (attempts.length > 0) {
       const best = getBestAttempt(attempts);
-      const displayName = student.googleProfile?.name || student.username || 'Student';
+      const displayName =
+        student.profile?.name || student.googleProfile?.name || student.username || 'Student';
       entries.push({
         userId: student._id.toString(),
         name: displayName,
+        studentClass: student.profile?.studentClass || '',
         bestScore: best.score,
         correctAnswers: best.correctAnswers,
         totalQuestions: best.totalQuestions,
@@ -110,6 +112,7 @@ const computeChapterRanking = async (courseId, chapterId, currentUserId) => {
   const leaderboard = ranked.slice(0, 10).map((e) => ({
     rank: e.rank,
     name: e.name,
+    studentClass: e.studentClass || '',
     bestScore: e.bestScore,
     correctAnswers: e.correctAnswers,
     totalQuestions: e.totalQuestions,
@@ -137,6 +140,86 @@ const computeChapterRanking = async (courseId, chapterId, currentUserId) => {
     leaderboard
   };
 };
+
+// Get student profile (name & class used on certificates and leaderboard)
+router.get('/profile', authenticateToken, restrictTo('student'), async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id)
+      .select('profile googleProfile email username role')
+      .lean();
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+    res.json({
+      success: true,
+      data: {
+        profile: {
+          name: user.profile?.name || user.googleProfile?.name || user.username || '',
+          studentClass: user.profile?.studentClass || '',
+          email: user.googleProfile?.email || user.email || '',
+          photoUrl: user.googleProfile?.photoUrl || ''
+        }
+      }
+    });
+  } catch (error) {
+    console.error('Error fetching student profile:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
+// Update student profile (name & class)
+router.put('/profile', authenticateToken, restrictTo('student'), async (req, res) => {
+  try {
+    const rawName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const rawClass = typeof req.body?.studentClass === 'string' ? req.body.studentClass.trim() : '';
+
+    if (!rawName || rawName.length < 2) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter your full name (at least 2 characters).'
+      });
+    }
+    if (rawName.length > 80) {
+      return res.status(400).json({
+        success: false,
+        message: 'Name must be 80 characters or fewer.'
+      });
+    }
+    if (rawClass.length > 40) {
+      return res.status(400).json({
+        success: false,
+        message: 'Class must be 40 characters or fewer.'
+      });
+    }
+
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found' });
+    }
+
+    user.profile = {
+      name: rawName,
+      studentClass: rawClass
+    };
+    await user.save();
+
+    res.json({
+      success: true,
+      message: 'Profile updated successfully',
+      data: {
+        profile: {
+          name: user.profile.name,
+          studentClass: user.profile.studentClass,
+          email: user.googleProfile?.email || user.email || '',
+          photoUrl: user.googleProfile?.photoUrl || ''
+        }
+      }
+    });
+  } catch (error) {
+    console.error('Error updating student profile:', error);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
 
 // Test route (protected)
 router.get('/test', authenticateToken, restrictTo('student', 'admin'), (req, res) => {
@@ -432,7 +515,7 @@ router.get('/mocktest/certificate/:courseId/:chapterId', authenticateToken, rest
     const userId = req.user.id;
 
     const user = await User.findById(userId)
-      .select('googleProfile.name username enrolledCourses')
+      .select('profile googleProfile.name username enrolledCourses')
       .lean();
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
@@ -488,7 +571,8 @@ router.get('/mocktest/certificate/:courseId/:chapterId', authenticateToken, rest
           certificateId,
           organization: ORGANIZATION_NAME,
           certificateType: ranking.bestScore >= 60 ? 'achievement' : 'participation',
-          studentName: user.googleProfile?.name || user.username || 'Student',
+          studentName: user.profile?.name || user.googleProfile?.name || user.username || 'Student',
+          studentClass: user.profile?.studentClass || '',
           courseTitle: course.title,
           subjectTitle,
           chapterTitle: chapter.title,

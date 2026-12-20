@@ -4,7 +4,39 @@ const AuthContext = createContext({
   user: { isAuthenticated: false, role: 'guest', username: '' },
   login: () => {},
   logout: () => {},
+  updateUserProfile: () => {},
 });
+
+const buildUserState = (userData = {}) => {
+  const resolvedName =
+    userData.profile?.name ||
+    userData.name ||
+    userData.googleProfile?.name ||
+    userData.username ||
+    '';
+  const resolvedClass = userData.profile?.studentClass || userData.studentClass || '';
+  const resolvedEmail = userData.googleProfile?.email || userData.email || '';
+
+  return {
+    isAuthenticated: true,
+    id: userData.id || userData._id || '',
+    role: userData.role || 'guest',
+    name: resolvedName,
+    studentClass: resolvedClass,
+    email: resolvedEmail,
+    username: userData.username || resolvedName,
+    profile: {
+      name: userData.profile?.name || '',
+      studentClass: resolvedClass,
+    },
+    googleProfile: {
+      name: resolvedName,
+      photoUrl: userData.googleProfile?.photoUrl || userData.photoUrl || '',
+      email: resolvedEmail,
+    },
+    purchasedCourses: userData.purchasedCourses || [],
+  };
+};
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState({ isAuthenticated: false, role: 'guest', username: '' });
@@ -12,50 +44,46 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const token = localStorage.getItem('token');
     if (token) {
-      // Get user data from localStorage
-      const userData = JSON.parse(localStorage.getItem('user')) || {};
-      // Ensure all required fields exist
-      const userState = {
-        isAuthenticated: true,
-        role: userData.role || 'guest',
-        name: userData.name || userData.googleProfile?.name || '',
-        email: userData.email || userData.googleProfile?.email || '',
-        username: userData.username || userData.googleProfile?.name || '',
-        googleProfile: {
-          name: userData.googleProfile?.name || userData.name || '',
-          photoUrl: userData.googleProfile?.photoUrl || '',
-          email: userData.googleProfile?.email || userData.email || ''
-        },
-        purchasedCourses: userData.purchasedCourses || []
-      };
-      setUser(userState);
+      try {
+        const userData = JSON.parse(localStorage.getItem('user')) || {};
+        setUser(buildUserState(userData));
+      } catch {
+        localStorage.removeItem('user');
+      }
     } else {
-      // Clear any stale user data
       localStorage.removeItem('user');
     }
   }, []);
 
   const login = (token, userData) => {
-    // Store token
     localStorage.setItem('token', token);
-    
-    // Store user data in localStorage
     localStorage.setItem('user', JSON.stringify(userData));
-    
-    // Store user data in state with proper structure
-    setUser({
-      isAuthenticated: true,
-      role: userData.role,
-      name: userData.googleProfile?.name || userData.username || '',
-      email: userData.googleProfile?.email || userData.email || '',
-      username: userData.username || userData.googleProfile?.name || '',
-      googleProfile: userData.googleProfile || {
-        name: userData.name || userData.username || '',
-        photoUrl: userData.photoUrl || '',
-        email: userData.email || ''
+    setUser(buildUserState(userData));
+  };
+
+  const updateUserProfile = ({ name, studentClass }) => {
+    let existing = {};
+    try {
+      existing = JSON.parse(localStorage.getItem('user')) || {};
+    } catch {
+      existing = {};
+    }
+    const nextStored = {
+      ...existing,
+      name,
+      studentClass: studentClass || '',
+      profile: {
+        ...(existing.profile || {}),
+        name,
+        studentClass: studentClass || '',
       },
-      purchasedCourses: userData.purchasedCourses || []
-    });
+      googleProfile: {
+        ...(existing.googleProfile || {}),
+        name,
+      },
+    };
+    localStorage.setItem('user', JSON.stringify(nextStored));
+    setUser(buildUserState(nextStored));
   };
 
   const logout = () => {
@@ -63,17 +91,19 @@ export function AuthProvider({ children }) {
       isAuthenticated: false,
       role: 'guest',
       name: '',
+      studentClass: '',
       email: '',
       username: '',
+      profile: null,
       googleProfile: null,
-      purchasedCourses: []
+      purchasedCourses: [],
     });
     localStorage.removeItem('token');
     localStorage.removeItem('user');
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, logout }}>
+    <AuthContext.Provider value={{ user, login, logout, updateUserProfile }}>
       {children}
     </AuthContext.Provider>
   );

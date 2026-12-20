@@ -14,6 +14,7 @@ import {
   Users,
   DollarSign,
   Receipt,
+  User,
   Menu,
   X,
 } from 'lucide-react';
@@ -51,6 +52,7 @@ const Sidebar = () => {
           { path: '/student/my-courses', label: 'My Courses', icon: FileText },
           { path: '/student/analytics', label: 'Analytics', icon: BarChart3 },
           { path: '/student/my-invoices', label: 'My Invoices', icon: Receipt },
+          { path: '/student/profile', label: 'My Profile', icon: User },
         ]
       : [];
 
