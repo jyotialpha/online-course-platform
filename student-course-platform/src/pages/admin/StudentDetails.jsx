@@ -23,7 +23,7 @@ const StudentDetails = () => {
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [sortBy, setSortBy] = useState('createdAt');
+  const [sortBy, setSortBy] = useState('lastTestAt');
   const [sortOrder, setSortOrder] = useState('desc');
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -38,7 +38,7 @@ const StudentDetails = () => {
       navigate('/login');
       return;
     }
-    fetchStudents(1, '', 'createdAt', 'desc', 10);
+    fetchStudents(1, '', 'lastTestAt', 'desc', 10);
   }, [isAdmin, navigate]);
 
   const fetchStudents = async (
@@ -161,6 +161,7 @@ const StudentDetails = () => {
                   onChange={(e) => handleSort(e.target.value, sortOrder)}
                   className="px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 >
+                  <option value="lastTestAt">Recent Test Attempt</option>
                   <option value="createdAt">Join Date</option>
                   <option value="profile.name">Profile Name</option>
                   <option value="googleProfile.name">Google Name</option>
@@ -291,6 +292,16 @@ const StudentDetails = () => {
                           {attempts > 0 && (
                             <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
                               Avg {avgScore}% &middot; Best {bestScore}%
+                            </p>
+                          )}
+                          {student.testSummary?.lastTestAt && (
+                            <p className="text-[11px] text-indigo-600 font-medium mt-0.5">
+                              Last: {new Date(student.testSummary.lastTestAt).toLocaleString('en-IN', {
+                                day: 'numeric',
+                                month: 'short',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}
                             </p>
                           )}
                         </td>

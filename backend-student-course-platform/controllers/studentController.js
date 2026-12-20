@@ -22,12 +22,13 @@ class StudentController {
       const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
       const search = req.query.search || '';
       const allowedSortFields = new Set([
+        'lastTestAt',
         'createdAt',
         'googleProfile.name',
         'profile.name',
         'googleProfile.email'
       ]);
-      const sortBy = allowedSortFields.has(req.query.sortBy) ? req.query.sortBy : 'createdAt';
+      const sortBy = allowedSortFields.has(req.query.sortBy) ? req.query.sortBy : 'lastTestAt';
       const sortOrder = req.query.sortOrder === 'asc' ? 1 : -1;
 
       const skip = (page - 1) * limit;
@@ -44,16 +45,41 @@ class StudentController {
         ];
       }
 
-      const sort = { [sortBy]: sortOrder };
       const totalStudents = await User.countDocuments(filter);
 
-      const studentsRaw = await User.find(filter)
-        .populate('enrolledCourses.courseId', 'title description price isDeleted status')
-        .sort(sort)
-        .skip(skip)
-        .limit(limit)
-        .select('-password')
-        .lean();
+      const sortStage =
+        sortBy === 'lastTestAt'
+          ? { lastTestAt: sortOrder, createdAt: -1 }
+          : { [sortBy]: sortOrder, createdAt: -1 };
+
+      // Sort across all students using each student's most recent test attempt date
+      const studentsAgg = await User.aggregate([
+        { $match: filter },
+        {
+          $addFields: {
+            lastTestAt: {
+              $ifNull: [{ $max: '$testResults.completedAt' }, null]
+            },
+            hasTestAttempt: {
+              $cond: [{ $gt: [{ $size: { $ifNull: ['$testResults', []] } }, 0] }, 1, 0]
+            }
+          }
+        },
+        {
+          $sort:
+            sortBy === 'lastTestAt'
+              ? { hasTestAttempt: -1, lastTestAt: sortOrder, createdAt: -1 }
+              : sortStage
+        },
+        { $skip: skip },
+        { $limit: limit },
+        { $project: { password: 0 } }
+      ]);
+
+      const studentsRaw = await User.populate(studentsAgg, {
+        path: 'enrolledCourses.courseId',
+        select: 'title description price isDeleted status'
+      });
 
       const students = studentsRaw.map((student) => {
         const tests = student.testResults || [];
@@ -78,7 +104,8 @@ class StudentController {
           testSummary: {
             totalAttempts,
             averageScore,
-            bestScore
+            bestScore,
+            lastTestAt: student.lastTestAt || null
           }
         };
       });
