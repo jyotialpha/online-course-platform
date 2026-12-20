@@ -1,22 +1,29 @@
 const express = require('express');
 const User = require('../models/User');
 const Course = require('../models/Course');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, restrictTo } = require('../middleware/auth');
 
 const router = express.Router();
 
-// Test route
-router.get('/test', (req, res) => {
+// Test route (protected)
+router.get('/test', authenticateToken, restrictTo('student', 'admin'), (req, res) => {
   res.json({ message: 'Progress routes working' });
 });
 
 // Update chapter progress
-router.post('/progress/chapter', authenticateToken, async (req, res) => {
+router.post('/progress/chapter', authenticateToken, restrictTo('student'), async (req, res) => {
   try {
     const { courseId, chapterId, timeSpent } = req.body;
     const userId = req.user.id;
 
-    console.log('Progress update request:', { userId, courseId, chapterId, timeSpent });
+    if (!courseId || !chapterId || typeof chapterId !== 'string') {
+      return res.status(400).json({ success: false, message: 'Valid courseId and chapterId are required' });
+    }
+
+    const numericTime = Number(timeSpent) || 0;
+    if (numericTime < 0 || numericTime > 600) {
+      return res.status(400).json({ success: false, message: 'Invalid timeSpent value' });
+    }
 
     const user = await User.findById(userId);
     if (!user) {
@@ -28,7 +35,7 @@ router.post('/progress/chapter', authenticateToken, async (req, res) => {
     );
 
     if (!enrolledCourse) {
-      return res.status(404).json({ success: false, message: 'Course not enrolled' });
+      return res.status(403).json({ success: false, message: 'Course not enrolled' });
     }
 
     // Initialize progress if not exists
@@ -49,7 +56,7 @@ router.post('/progress/chapter', authenticateToken, async (req, res) => {
 
     enrolledCourse.progress.lastAccessedChapter = chapterId;
     enrolledCourse.progress.lastAccessedAt = new Date();
-    enrolledCourse.progress.timeSpent += timeSpent || 0;
+    enrolledCourse.progress.timeSpent += numericTime;
 
     // Calculate overall progress
     const course = await Course.findById(courseId);
@@ -92,25 +99,116 @@ router.post('/progress/chapter', authenticateToken, async (req, res) => {
   }
 });
 
-// Save test results
-router.post('/progress/test-result', authenticateToken, async (req, res) => {
+// Save test results (server-side grading - client scores are never trusted)
+router.post('/progress/test-result', authenticateToken, restrictTo('student'), async (req, res) => {
   try {
-    const { courseId, chapterId, score, totalQuestions, correctAnswers, timeSpent, answers } = req.body;
+    const { courseId, chapterId, timeSpent, answers } = req.body;
     const userId = req.user.id;
+
+    if (!courseId || !chapterId || !Array.isArray(answers)) {
+      return res.status(400).json({ success: false, message: 'Valid courseId, chapterId, and answers are required' });
+    }
 
     const user = await User.findById(userId);
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
+    const isEnrolled = user.enrolledCourses.some(
+      course => course.courseId.toString() === courseId
+    );
+    if (!isEnrolled) {
+      return res.status(403).json({ success: false, message: 'Course not enrolled' });
+    }
+
+    const course = await Course.findById(courseId);
+    if (!course || course.isDeleted) {
+      return res.status(404).json({ success: false, message: 'Course not found' });
+    }
+    if (course.expiresAt && course.expiresAt <= new Date()) {
+      return res.status(410).json({ success: false, message: 'Course has expired' });
+    }
+
+    let chapter = null;
+    if (Array.isArray(course.subjects)) {
+      for (const subject of course.subjects) {
+        const found = subject.chapters?.find(ch => ch._id && ch._id.toString() === chapterId.toString());
+        if (found) {
+          chapter = found;
+          break;
+        }
+      }
+    }
+
+    if (!chapter || !Array.isArray(chapter.questions) || chapter.questions.length === 0) {
+      return res.status(404).json({ success: false, message: 'Chapter or questions not found' });
+    }
+
+    const clampedTimeSpent = Math.max(0, Math.min(86400, Math.round(Number(timeSpent) || 0)));
+    const avgQuestionTime = chapter.questions.length > 0
+      ? Math.round(clampedTimeSpent / chapter.questions.length)
+      : 0;
+
+    // Index submitted answers by questionId for safe lookup
+    const submittedMap = new Map();
+    for (const ans of answers) {
+      if (ans && ans.questionId !== undefined) {
+        submittedMap.set(ans.questionId.toString(), ans);
+      }
+    }
+
+    let correctCount = 0;
+    const gradedAnswers = [];
+    const review = [];
+
+    chapter.questions.forEach((question, index) => {
+      const qId = question._id ? question._id.toString() : index.toString();
+      const submitted = submittedMap.get(qId) || submittedMap.get(index.toString());
+
+      let selectedIndex = -1;
+      if (submitted) {
+        if (typeof submitted.selectedOptionIndex === 'number' && Number.isInteger(submitted.selectedOptionIndex)) {
+          selectedIndex = submitted.selectedOptionIndex;
+        } else if (typeof submitted.selectedAnswer === 'string' && submitted.selectedAnswer !== '') {
+          selectedIndex = question.options.indexOf(submitted.selectedAnswer);
+        }
+      }
+
+      const isCorrect = selectedIndex === question.correctAnswer;
+      if (isCorrect) correctCount++;
+
+      const selectedAnswerText =
+        selectedIndex >= 0 && selectedIndex < question.options.length
+          ? question.options[selectedIndex]
+          : 'Unanswered';
+
+      gradedAnswers.push({
+        questionId: qId,
+        selectedAnswer: selectedAnswerText,
+        isCorrect,
+        timeSpent: avgQuestionTime
+      });
+
+      review.push({
+        questionId: qId,
+        selectedOptionIndex: selectedIndex >= 0 ? selectedIndex : null,
+        correctAnswer: question.correctAnswer,
+        isCorrect,
+        explanation: question.explanation || ''
+      });
+    });
+
+    const totalQuestions = chapter.questions.length;
+    const score = Math.round((correctCount / totalQuestions) * 100);
+
     const testResult = {
       courseId,
-      chapterId,
+      chapterId: chapter._id.toString(),
       score,
       totalQuestions,
-      correctAnswers,
-      timeSpent,
-      answers,
+      correctAnswers: correctCount,
+      timeSpent: clampedTimeSpent,
+      answers: gradedAnswers,
       completedAt: new Date()
     };
 
@@ -119,7 +217,10 @@ router.post('/progress/test-result', authenticateToken, async (req, res) => {
 
     res.json({
       success: true,
-      data: { testResult }
+      data: {
+        testResult,
+        review
+      }
     });
   } catch (error) {
     console.error('Error saving test result:', error);
@@ -128,7 +229,7 @@ router.post('/progress/test-result', authenticateToken, async (req, res) => {
 });
 
 // Get user progress for a course
-router.get('/progress/:courseId', authenticateToken, async (req, res) => {
+router.get('/progress/:courseId', authenticateToken, restrictTo('student'), async (req, res) => {
   try {
     const { courseId } = req.params;
     const userId = req.user.id;
@@ -171,7 +272,7 @@ router.get('/progress/:courseId', authenticateToken, async (req, res) => {
 });
 
 // Reset course progress
-router.post('/reset/:courseId', authenticateToken, async (req, res) => {
+router.post('/reset/:courseId', authenticateToken, restrictTo('student'), async (req, res) => {
   try {
     const { courseId } = req.params;
     const userId = req.user.id;
@@ -221,7 +322,7 @@ router.post('/reset/:courseId', authenticateToken, async (req, res) => {
 });
 
 // Get analytics dashboard data
-router.get('/analytics', authenticateToken, async (req, res) => {
+router.get('/analytics', authenticateToken, restrictTo('student'), async (req, res) => {
   try {
     const userId = req.user.id;
     const { timeRange = 'all' } = req.query;

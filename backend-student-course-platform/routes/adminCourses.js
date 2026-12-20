@@ -6,13 +6,13 @@ const Course = require('../models/Course');
 
 const router = express.Router();
 
-// Test endpoint
-router.get('/test', (req, res) => {
+// Test endpoint (admin only)
+router.get('/test', authenticateToken, restrictTo('admin'), (req, res) => {
   res.json({ message: 'Admin routes are working!' });
 });
 
-// Database status endpoint (no auth required for testing)
-router.get('/db-status', async (req, res) => {
+// Database status endpoint (admin only)
+router.get('/db-status', authenticateToken, restrictTo('admin'), async (req, res) => {
   try {
     const courseCount = await Course.countDocuments();
     res.json({ 
@@ -21,9 +21,9 @@ router.get('/db-status', async (req, res) => {
       hasCourses: courseCount > 0
     });
   } catch (error) {
+    console.error('DB status error:', error);
     res.status(500).json({ 
-      message: 'Database error',
-      error: error.message 
+      message: 'Database error'
     });
   }
 });

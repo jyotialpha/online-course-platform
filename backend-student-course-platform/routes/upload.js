@@ -1,23 +1,35 @@
 const express = require('express');
 const { thumbnailUpload, pdfUpload, questionImageUpload } = require('../config/s3');
 const { authenticateToken, restrictTo } = require('../middleware/auth');
+const { extractSafeS3Key } = require('../utils/courseSanitizer');
 
 const router = express.Router();
 
-// Delete file from S3
+const handleUploadError = (err, res) => {
+  if (!err) return false;
+  if (err.code === 'LIMIT_FILE_SIZE') {
+    res.status(413).json({ status: 'error', message: 'File exceeds maximum allowed size' });
+    return true;
+  }
+  res.status(400).json({ status: 'error', message: err.message || 'Invalid file upload' });
+  return true;
+};
+
+// Delete file from S3 (restricted to configured bucket keys only)
 router.delete('/delete-file', authenticateToken, restrictTo('admin'), async (req, res) => {
   try {
     const { DeleteObjectCommand } = require('@aws-sdk/client-s3');
     const { s3Client } = require('../config/s3');
     const { fileUrl } = req.body;
     
-    if (!fileUrl) {
-      return res.status(400).json({ message: 'File URL required' });
+    if (!fileUrl || typeof fileUrl !== 'string') {
+      return res.status(400).json({ message: 'Valid file URL required' });
     }
     
-    // Extract key from S3 URL
-    const url = new URL(fileUrl);
-    const key = url.pathname.substring(1); // Remove leading slash
+    const key = extractSafeS3Key(fileUrl);
+    if (!key) {
+      return res.status(400).json({ message: 'File URL is not from the allowed S3 bucket' });
+    }
     
     const command = new DeleteObjectCommand({
       Bucket: process.env.S3_BUCKET_NAME || 'jyoti-onlie-course',
@@ -34,7 +46,7 @@ router.delete('/delete-file', authenticateToken, restrictTo('admin'), async (req
     console.error('Delete file error:', error);
     res.status(500).json({
       status: 'error',
-      message: error.message
+      message: 'Failed to delete file'
     });
   }
 });
@@ -45,6 +57,7 @@ router.get('/test-s3', authenticateToken, restrictTo('admin'), async (req, res) 
     const { PutObjectCommand } = require('@aws-sdk/client-s3');
     const { s3Client } = require('../config/s3');
     
+    const region = process.env.AWS_REGION || 'ap-south-1';
     const params = {
       Bucket: process.env.S3_BUCKET_NAME || 'jyoti-onlie-course',
       Key: 'test-file.txt',
@@ -55,7 +68,7 @@ router.get('/test-s3', authenticateToken, restrictTo('admin'), async (req, res) 
     const command = new PutObjectCommand(params);
     await s3Client.send(command);
     
-    const url = `https://${params.Bucket}.s3.${process.env.AWS_REGION}.amazonaws.com/${params.Key}`;
+    const url = `https://${params.Bucket}.s3.${region}.amazonaws.com/${params.Key}`;
     
     res.json({
       status: 'success',
@@ -66,7 +79,7 @@ router.get('/test-s3', authenticateToken, restrictTo('admin'), async (req, res) 
     console.error('S3 test error:', error);
     res.status(500).json({
       status: 'error',
-      message: error.message
+      message: 'S3 connection test failed'
     });
   }
 });
@@ -77,17 +90,12 @@ router.post('/thumbnail',
   restrictTo('admin'), 
   (req, res) => {
     thumbnailUpload.single('thumbnail')(req, res, (err) => {
-      if (err) {
-        console.error('Thumbnail upload error:', err);
-        return res.status(500).json({ message: err.message });
-      }
+      if (handleUploadError(err, res)) return;
       
       if (!req.file) {
-
         return res.status(400).json({ message: 'No file uploaded' });
       }
       
-
       res.json({
         status: 'success',
         data: {
@@ -105,17 +113,12 @@ router.post('/pdf',
   restrictTo('admin'), 
   (req, res) => {
     pdfUpload.single('pdf')(req, res, (err) => {
-      if (err) {
-        console.error('PDF upload error:', err);
-        return res.status(500).json({ message: err.message });
-      }
+      if (handleUploadError(err, res)) return;
       
       if (!req.file) {
-
         return res.status(400).json({ message: 'No file uploaded' });
       }
       
-
       res.json({
         status: 'success',
         data: {
@@ -133,10 +136,7 @@ router.post('/question-image',
   restrictTo('admin'), 
   (req, res) => {
     questionImageUpload.single('questionImage')(req, res, (err) => {
-      if (err) {
-        console.error('Question image upload error:', err);
-        return res.status(500).json({ message: err.message });
-      }
+      if (handleUploadError(err, res)) return;
       
       if (!req.file) {
         return res.status(400).json({ message: 'No file uploaded' });

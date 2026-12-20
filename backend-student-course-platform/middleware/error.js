@@ -6,7 +6,8 @@ const handleCastErrorDB = err => {
 };
 
 const handleDuplicateFieldsDB = err => {
-  const value = err.errmsg.match(/(["'])(\\?.)*?\1/)[0];
+  const match = err.errmsg && err.errmsg.match(/(["'])(\\?.)*?\1/);
+  const value = match ? match[0] : 'duplicate value';
   const message = `Duplicate field value: ${value}. Please use another value!`;
   return new AppError(message, 400);
 };
@@ -49,9 +50,13 @@ module.exports = (err, req, res, next) => {
 
   if (process.env.NODE_ENV === 'development') {
     sendErrorDev(err, req, res);
-  } else if (process.env.NODE_ENV === 'production') {
+  } else {
     let error = { ...err };
+    error.name = err.name;
+    error.code = err.code;
     error.message = err.message;
+    error.errmsg = err.errmsg;
+    error.errors = err.errors;
 
     if (error.name === 'CastError') error = handleCastErrorDB(error);
     if (error.code === 11000) error = handleDuplicateFieldsDB(error);

@@ -166,7 +166,7 @@ const CourseCard = ({ course, delay }) => {
   const getQuestionCount = (subjects) => {
     return subjects?.reduce((total, subject) =>
       total + (subject.chapters?.reduce((chapterTotal, chapter) =>
-        chapterTotal + (chapter.questions?.length || 0), 0) || 0), 0) || 0;
+        chapterTotal + (chapter.questionCount ?? chapter.questions?.length ?? 0), 0) || 0), 0) || 0;
   };
 
   const getChapterCount = (subjects) => {
@@ -466,7 +466,7 @@ function Homepage() {
   const getQuestionCount = (subjects) => {
     return subjects?.reduce((total, subject) =>
       total + (subject.chapters?.reduce((chapterTotal, chapter) =>
-        chapterTotal + (chapter.questions?.length || 0), 0) || 0), 0) || 0;
+        chapterTotal + (chapter.questionCount ?? chapter.questions?.length ?? 0), 0) || 0), 0) || 0;
   };
 
   const getChapterCount = (subjects) => {

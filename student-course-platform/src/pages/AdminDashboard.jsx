@@ -80,20 +80,24 @@ const AdminDashboardContent = () => {
     try {
       // console.log('Testing API connection...');
       
+      const token = localStorage.getItem('token');
+      const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
+
       // Test backend health
       const healthResponse = await fetch(`${API_BASE_URL}/health`);
-      const healthData = await healthResponse.json();
-      // console.log('Backend health:', healthData);
+      await healthResponse.json();
       
       // Test admin routes
-      const response = await fetch(`${API_BASE_URL}/api/admin/test`);
-      const data = await response.json();
-      // console.log('API test response:', data);
+      const response = await fetch(`${API_BASE_URL}/api/admin/test`, {
+        headers: authHeaders
+      });
+      await response.json();
       
       // Test database status
-      const dbResponse = await fetch(`${API_BASE_URL}/api/admin/db-status`);
-      const dbData = await dbResponse.json();
-      // console.log('Database status:', dbData);
+      const dbResponse = await fetch(`${API_BASE_URL}/api/admin/db-status`, {
+        headers: authHeaders
+      });
+      await dbResponse.json();
     } catch (error) {
       // console.error('API connection test failed:', error);
     }

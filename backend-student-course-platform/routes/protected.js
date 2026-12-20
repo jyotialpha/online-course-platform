@@ -1,8 +1,15 @@
 const express = require('express');
 const { authenticateToken, restrictTo } = require('../middleware/auth');
 const courseService = require('../services/courseService');
+const courseRepository = require('../repositories/courseRepository');
 const User = require('../models/User');
 const axios = require('axios');
+const {
+  sanitizeCourseForPublic,
+  sanitizeCourseForEnrolledStudent,
+  sanitizeChapterForEnrolledStudent,
+  isAllowedS3Url
+} = require('../utils/courseSanitizer');
 const router = express.Router();
 
 router.get('/admin', authenticateToken, restrictTo('admin'), (req, res) => {
@@ -22,22 +29,16 @@ router.get('/student', authenticateToken, restrictTo('student', 'admin'), (req, 
 // Get all courses for students
 router.get('/protected/student/courses', authenticateToken, restrictTo('student'), async (req, res, next) => {
   try {
-    // console.log('Student courses endpoint hit');
-    const courses = await courseService.getCoursesWithPagination({}, { createdAt: -1 }, 0, 50);
-    // console.log('Courses found:', courses.length);
-    
-    // Ensure all courses have isFree field
-    const coursesWithIsFree = courses.map(course => {
-      const courseObj = course.toObject ? course.toObject() : course;
-      if (courseObj.isFree === undefined) {
-        courseObj.isFree = courseObj.price === 0;
-      }
-      return courseObj;
-    });
+    const filter = {
+      isDeleted: { $ne: true },
+      status: { $ne: 'expired' }
+    };
+    const courses = await courseService.getCoursesWithPagination(filter, { createdAt: -1 }, 0, 50);
+    const sanitizedCourses = courses.map(sanitizeCourseForPublic);
     
     res.json({
       status: 'success',
-      data: { courses: coursesWithIsFree }
+      data: { courses: sanitizedCourses }
     });
   } catch (error) {
     console.error('Error in student courses:', error);
@@ -66,10 +67,16 @@ router.post('/protected/student/enroll/:courseId', authenticateToken, restrictTo
       return res.status(400).json({ message: 'Already enrolled in this course' });
     }
     
-    // Verify course exists
+    // Verify course exists and is active
     const course = await courseService.getCourse(courseId);
     if (!course) {
       return res.status(404).json({ message: 'Course not found' });
+    }
+    if (course.isDeleted || course.status === 'deleted') {
+      return res.status(410).json({ message: 'This course has been removed' });
+    }
+    if (course.status === 'expired' || (course.expiresAt && course.expiresAt <= new Date())) {
+      return res.status(410).json({ message: 'This course has expired' });
     }
     
     // Check if course is paid
@@ -138,7 +145,7 @@ router.get('/protected/student/my-courses', authenticateToken, restrictTo('stude
             };
           }
           
-          const course = enrollment.courseId.toObject();
+          const course = sanitizeCourseForPublic(enrollment.courseId);
           
           // Check if course is expired
           if (course.expiresAt && course.expiresAt <= new Date()) {
@@ -182,8 +189,7 @@ router.get('/protected/student/my-courses', authenticateToken, restrictTo('stude
     console.error('Error in my-courses route:', error);
     res.status(500).json({ 
       status: 'error',
-      message: 'Failed to fetch enrolled courses',
-      error: error.message 
+      message: 'Failed to fetch enrolled courses'
     });
   }
 });
@@ -195,7 +201,10 @@ router.get('/protected/student/course/:courseId', authenticateToken, restrictTo(
     const userId = req.user.id;
     
     // Check if user is enrolled
-    const user = await User.findById(userId);
+    const user = await User.findById(userId).select('enrolledCourses');
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
     const isEnrolled = user.enrolledCourses.some(enrollment => 
       enrollment.courseId.toString() === courseId
     );
@@ -205,12 +214,11 @@ router.get('/protected/student/course/:courseId', authenticateToken, restrictTo(
     }
     
     try {
-      const courseRepository = require('../repositories/courseRepository');
       const course = await courseRepository.getByIdForStudent(courseId);
       
       res.json({
         status: 'success',
-        data: { course }
+        data: { course: sanitizeCourseForEnrolledStudent(course) }
       });
     } catch (courseError) {
       if (courseError.message === 'COURSE_DELETED') {
@@ -236,14 +244,17 @@ router.get('/protected/student/course/:courseId', authenticateToken, restrictTo(
   }
 });
 
-// Get chapter content (PDF + questions)
+// Get chapter content (sanitized - no direct S3 URL or answer keys)
 router.get('/protected/student/course/:courseId/chapter/:chapterIndex', authenticateToken, restrictTo('student'), async (req, res, next) => {
   try {
     const { courseId, chapterIndex } = req.params;
     const userId = req.user.id;
     
     // Check enrollment
-    const user = await User.findById(userId);
+    const user = await User.findById(userId).select('enrolledCourses');
+    if (!user) {
+      return res.status(404).json({ message: 'User not found' });
+    }
     const isEnrolled = user.enrolledCourses.some(enrollment => 
       enrollment.courseId.toString() === courseId
     );
@@ -253,8 +264,28 @@ router.get('/protected/student/course/:courseId/chapter/:chapterIndex', authenti
     }
     
     // Get course and chapter
-    const course = await courseService.getCourse(courseId);
-    const chapter = course.chapters[parseInt(chapterIndex)];
+    const course = await courseRepository.getByIdForStudent(courseId);
+    const idx = parseInt(chapterIndex, 10);
+    if (Number.isNaN(idx) || idx < 0) {
+      return res.status(400).json({ message: 'Invalid chapter index' });
+    }
+
+    let chapter = null;
+    let totalChapters = 0;
+    if (Array.isArray(course.subjects) && course.subjects.length > 0) {
+      let flatIndex = idx;
+      for (const subject of course.subjects) {
+        const len = subject.chapters?.length || 0;
+        totalChapters += len;
+        if (!chapter && flatIndex < len) {
+          chapter = subject.chapters[flatIndex];
+        }
+        flatIndex -= len;
+      }
+    } else if (Array.isArray(course.chapters)) {
+      totalChapters = course.chapters.length;
+      chapter = course.chapters[idx];
+    }
     
     if (!chapter) {
       return res.status(404).json({ message: 'Chapter not found' });
@@ -263,60 +294,44 @@ router.get('/protected/student/course/:courseId/chapter/:chapterIndex', authenti
     res.json({
       status: 'success',
       data: { 
-        chapter,
+        chapter: sanitizeChapterForEnrolledStudent(chapter),
         courseTitle: course.title,
-        chapterIndex: parseInt(chapterIndex),
-        totalChapters: course.chapters.length
+        chapterIndex: idx,
+        totalChapters
       }
     });
   } catch (error) {
+    if (error.message === 'COURSE_DELETED') {
+      return res.status(410).json({ message: 'Course has been removed' });
+    }
+    if (error.message === 'COURSE_EXPIRED') {
+      return res.status(410).json({ message: 'Course has expired' });
+    }
     next(error);
   }
 });
 
-// Watermarked PDF viewer endpoint - supports both old and new structure
-router.get('/protected/pdf-viewer/:courseId/:subjectIndex/:chapterIndex', async (req, res, next) => {
+const streamProtectedPdf = async (req, res, next, resolveChapter) => {
   try {
-    const token = req.query.token || req.headers.authorization?.replace('Bearer ', '');
-    if (!token) {
-      return res.status(401).json({ message: 'No token provided' });
-    }
-    
-    const jwt = require('jsonwebtoken');
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = decoded;
-    
-    if (req.user.role !== 'student' && req.user.role !== 'admin') {
-      return res.status(403).json({ message: 'Access denied' });
-    }
-    
-    const { courseId, subjectIndex, chapterIndex } = req.params;
+    const { courseId } = req.params;
     const userId = req.user.id;
-    
-    const user = await User.findById(userId)
-      .select('enrolledCourses')
-      .lean();
-    
-    if (!user) {
-      return res.status(404).json({ message: 'User not found' });
-    }
-    
-    const isEnrolled = user.enrolledCourses.some(enrollment => 
-      enrollment.courseId.toString() === courseId
-    );
-    
-    if (!isEnrolled) {
-      return res.status(403).json({ message: 'Not enrolled in this course' });
-    }
-    
-    try {
-      const courseRepository = require('../repositories/courseRepository');
-      const course = await courseRepository.getByIdForStudent(courseId);
-      const chapter = course.subjects?.[parseInt(subjectIndex)]?.chapters?.[parseInt(chapterIndex)];
-      
-      if (!chapter || !chapter.pdf) {
-        return res.status(404).json({ message: 'PDF not found' });
+
+    if (req.user.role !== 'admin') {
+      const user = await User.findById(userId).select('enrolledCourses').lean();
+      if (!user) {
+        return res.status(404).json({ message: 'User not found' });
       }
+      const isEnrolled = user.enrolledCourses.some(enrollment =>
+        enrollment.courseId.toString() === courseId
+      );
+      if (!isEnrolled) {
+        return res.status(403).json({ message: 'Not enrolled in this course' });
+      }
+    }
+
+    let course;
+    try {
+      course = await courseRepository.getByIdForStudent(courseId);
     } catch (courseError) {
       if (courseError.message === 'COURSE_DELETED') {
         return res.status(410).json({ message: 'Course has been removed' });
@@ -326,140 +341,90 @@ router.get('/protected/pdf-viewer/:courseId/:subjectIndex/:chapterIndex', async 
       }
       throw courseError;
     }
-    
-    const course = await courseService.getCourse(courseId);
-    const chapter = course.subjects?.[parseInt(subjectIndex)]?.chapters?.[parseInt(chapterIndex)];
-    
+
+    const chapter = resolveChapter(course);
+    if (!chapter || !chapter.pdf) {
+      return res.status(404).json({ message: 'PDF not found' });
+    }
+
+    // SSRF guard: only proxy PDFs hosted in the configured S3 bucket
+    if (!isAllowedS3Url(chapter.pdf)) {
+      return res.status(403).json({ message: 'PDF source is not allowed' });
+    }
+
     const response = await axios({
       method: 'GET',
       url: chapter.pdf,
-      responseType: 'stream'
+      responseType: 'stream',
+      timeout: 30000
     });
-    
+
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', 'inline; filename="protected.pdf"');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-    res.setHeader('Access-Control-Allow-Methods', 'GET');
-    
+
+    response.data.on('error', (streamErr) => {
+      console.error('PDF stream error:', streamErr.message);
+      if (!res.headersSent) {
+        res.status(502).json({ message: 'Failed to stream PDF' });
+      } else {
+        res.end();
+      }
+    });
+
     response.data.pipe(res);
   } catch (error) {
-    console.error('PDF viewer error:', error);
-    if (error.name === 'JsonWebTokenError') {
-      return res.status(401).json({ message: 'Invalid token' });
-    }
+    console.error('PDF viewer error:', error.message);
     next(error);
   }
-});
+};
+
+// Protected PDF viewer endpoint (Authorization header or cookie only; no ?token= query param)
+router.get(
+  '/protected/pdf-viewer/:courseId/:subjectIndex/:chapterIndex',
+  authenticateToken,
+  restrictTo('student', 'admin'),
+  (req, res, next) => {
+    const subjectIdx = parseInt(req.params.subjectIndex, 10);
+    const chapterIdx = parseInt(req.params.chapterIndex, 10);
+    if (Number.isNaN(subjectIdx) || Number.isNaN(chapterIdx) || subjectIdx < 0 || chapterIdx < 0) {
+      return res.status(400).json({ message: 'Invalid subject or chapter index' });
+    }
+    return streamProtectedPdf(
+      req,
+      res,
+      next,
+      (course) => course.subjects?.[subjectIdx]?.chapters?.[chapterIdx]
+    );
+  }
+);
 
 // Legacy PDF viewer endpoint for backward compatibility
-router.get('/protected/pdf-viewer/:courseId/:chapterIndex', async (req, res, next) => {
-  try {
-    const token = req.query.token || req.headers.authorization?.replace('Bearer ', '');
-    if (!token) {
-      return res.status(401).json({ message: 'No token provided' });
+router.get(
+  '/protected/pdf-viewer/:courseId/:chapterIndex',
+  authenticateToken,
+  restrictTo('student', 'admin'),
+  (req, res, next) => {
+    const chapterIdx = parseInt(req.params.chapterIndex, 10);
+    if (Number.isNaN(chapterIdx) || chapterIdx < 0) {
+      return res.status(400).json({ message: 'Invalid chapter index' });
     }
-    
-    const jwt = require('jsonwebtoken');
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = decoded;
-    
-    if (req.user.role !== 'student' && req.user.role !== 'admin') {
-      return res.status(403).json({ message: 'Access denied' });
-    }
-    
-    const { courseId, chapterIndex } = req.params;
-    const userId = req.user.id;
-    
-    const user = await User.findById(userId)
-      .select('enrolledCourses')
-      .lean();
-    
-    if (!user) {
-      return res.status(404).json({ message: 'User not found' });
-    }
-    
-    const isEnrolled = user.enrolledCourses.some(enrollment => 
-      enrollment.courseId.toString() === courseId
-    );
-    
-    if (!isEnrolled) {
-      return res.status(403).json({ message: 'Not enrolled in this course' });
-    }
-    
-    try {
-      const courseRepository = require('../repositories/courseRepository');
-      const course = await courseRepository.getByIdForStudent(courseId);
-      
-      // Try new structure first, fallback to old structure
-      let chapter = null;
-      if (course.subjects && course.subjects.length > 0) {
-        // New structure - find chapter by flattening all chapters
-        let flatIndex = parseInt(chapterIndex);
+    return streamProtectedPdf(req, res, next, (course) => {
+      if (Array.isArray(course.subjects) && course.subjects.length > 0) {
+        let flatIndex = chapterIdx;
         for (const subject of course.subjects) {
-          if (flatIndex < subject.chapters.length) {
-            chapter = subject.chapters[flatIndex];
-            break;
+          const len = subject.chapters?.length || 0;
+          if (flatIndex < len) {
+            return subject.chapters[flatIndex];
           }
-          flatIndex -= subject.chapters.length;
+          flatIndex -= len;
         }
-      } else {
-        // Old structure
-        chapter = course.chapters?.[parseInt(chapterIndex)];
+        return null;
       }
-      
-      if (!chapter || !chapter.pdf) {
-        return res.status(404).json({ message: 'PDF not found' });
-      }
-    } catch (courseError) {
-      if (courseError.message === 'COURSE_DELETED') {
-        return res.status(410).json({ message: 'Course has been removed' });
-      }
-      if (courseError.message === 'COURSE_EXPIRED') {
-        return res.status(410).json({ message: 'Course has expired' });
-      }
-      throw courseError;
-    }
-    
-    const course = await courseService.getCourse(courseId);
-    let chapter = null;
-    if (course.subjects && course.subjects.length > 0) {
-      let flatIndex = parseInt(chapterIndex);
-      for (const subject of course.subjects) {
-        if (flatIndex < subject.chapters.length) {
-          chapter = subject.chapters[flatIndex];
-          break;
-        }
-        flatIndex -= subject.chapters.length;
-      }
-    } else {
-      chapter = course.chapters?.[parseInt(chapterIndex)];
-    }
-    
-    const response = await axios({
-      method: 'GET',
-      url: chapter.pdf,
-      responseType: 'stream'
+      return course.chapters?.[chapterIdx] || null;
     });
-    
-    res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', 'inline; filename="protected.pdf"');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-    res.setHeader('Access-Control-Allow-Methods', 'GET');
-    
-    response.data.pipe(res);
-  } catch (error) {
-    console.error('PDF viewer error:', error);
-    if (error.name === 'JsonWebTokenError') {
-      return res.status(401).json({ message: 'Invalid token' });
-    }
-    next(error);
   }
-});
+);
 
 module.exports = router;

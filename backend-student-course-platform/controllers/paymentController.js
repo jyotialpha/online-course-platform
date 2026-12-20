@@ -4,11 +4,20 @@ const Payment = require('../models/Payment');
 const User = require('../models/User');
 const Course = require('../models/Course');
 const PDFGenerator = require('../utils/pdfGenerator');
+const { escapeRegex } = require('../utils/courseSanitizer');
 
 const razorpay = new Razorpay({
   key_id: process.env.key_id,
   key_secret: process.env.key_secret,
 });
+
+const safeSignatureEquals = (expected, actual) => {
+  if (typeof expected !== 'string' || typeof actual !== 'string') return false;
+  const a = Buffer.from(expected, 'utf8');
+  const b = Buffer.from(actual, 'utf8');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+};
 
 class PaymentController {
   async createOrder(req, res, next) {
@@ -18,10 +27,17 @@ class PaymentController {
 
       // Get course details
       const course = await Course.findById(courseId);
-      if (!course) {
+      if (!course || course.isDeleted || course.status === 'deleted') {
         return res.status(404).json({
           status: 'error',
           message: 'Course not found'
+        });
+      }
+
+      if (course.status === 'expired' || (course.expiresAt && course.expiresAt <= new Date())) {
+        return res.status(410).json({
+          status: 'error',
+          message: 'This course has expired and is no longer available for purchase'
         });
       }
 
@@ -43,6 +59,12 @@ class PaymentController {
 
       // Check if user already enrolled
       const user = await User.findById(userId);
+      if (!user) {
+        return res.status(404).json({
+          status: 'error',
+          message: 'User not found'
+        });
+      }
       const existingEnrollment = user.enrolledCourses.find(
         enrollment => enrollment.courseId.toString() === courseId
       );
@@ -54,9 +76,9 @@ class PaymentController {
         });
       }
 
-      // Create Razorpay order
-      const amount = course.price * 100; // Convert to paise
-      const receiptId = `rcpt_${Date.now().toString().slice(-10)}`;
+      // Create Razorpay order (rounded to integer paise)
+      const amount = Math.round(course.price * 100);
+      const receiptId = `rcpt_${Date.now().toString().slice(-8)}_${crypto.randomBytes(3).toString('hex')}`;
       const options = {
         amount,
         currency: 'INR',
@@ -105,6 +127,17 @@ class PaymentController {
       const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
       const userId = req.user.id;
 
+      if (
+        !razorpay_order_id || typeof razorpay_order_id !== 'string' ||
+        !razorpay_payment_id || typeof razorpay_payment_id !== 'string' ||
+        !razorpay_signature || typeof razorpay_signature !== 'string'
+      ) {
+        return res.status(400).json({
+          status: 'error',
+          message: 'Invalid payment verification payload'
+        });
+      }
+
       // Find payment record
       const payment = await Payment.findOne({ 
         razorpayOrderId: razorpay_order_id,
@@ -118,18 +151,39 @@ class PaymentController {
         });
       }
 
-      // Verify signature
+      // Idempotency: if already paid with this payment ID, return existing record
+      if (payment.status === 'paid') {
+        if (payment.razorpayPaymentId === razorpay_payment_id) {
+          return res.json({
+            status: 'success',
+            message: 'Payment already verified',
+            data: {
+              paymentId: payment.razorpayPaymentId,
+              courseId: payment.courseId,
+              invoice: payment.invoice,
+              paymentRecordId: payment._id
+            }
+          });
+        }
+        return res.status(409).json({
+          status: 'error',
+          message: 'Order has already been paid'
+        });
+      }
+
+      // Verify signature using constant-time comparison
       const body = razorpay_order_id + "|" + razorpay_payment_id;
       const expectedSignature = crypto
         .createHmac('sha256', process.env.key_secret)
         .update(body.toString())
         .digest('hex');
 
-      if (expectedSignature !== razorpay_signature) {
-        // Update payment status to failed
-        payment.status = 'failed';
-        payment.failureReason = 'Invalid signature';
-        await payment.save();
+      if (!safeSignatureEquals(expectedSignature, razorpay_signature)) {
+        // Atomically mark as failed only if not already paid
+        await Payment.updateOne(
+          { _id: payment._id, status: { $ne: 'paid' } },
+          { $set: { status: 'failed', failureReason: 'Invalid signature' } }
+        );
 
         return res.status(400).json({
           status: 'error',
@@ -143,39 +197,66 @@ class PaymentController {
       const courseFee = totalAmount - registrationFee;
       const invoiceNumber = `INV-${Date.now()}-${payment._id.toString().slice(-6).toUpperCase()}`;
 
-      // Update payment record
-      payment.razorpayPaymentId = razorpay_payment_id;
-      payment.razorpaySignature = razorpay_signature;
-      payment.status = 'paid';
-      payment.paidAt = new Date();
-      payment.invoice = {
-        invoiceNumber,
-        registrationFee,
-        courseFee,
-        totalAmount,
-        generatedAt: new Date()
-      };
-      await payment.save();
+      // Atomically transition payment to paid (prevents race-condition double enrollment)
+      const updatedPayment = await Payment.findOneAndUpdate(
+        { _id: payment._id, status: { $ne: 'paid' } },
+        {
+          $set: {
+            razorpayPaymentId: razorpay_payment_id,
+            razorpaySignature: razorpay_signature,
+            status: 'paid',
+            paidAt: new Date(),
+            failureReason: undefined,
+            invoice: {
+              invoiceNumber,
+              registrationFee,
+              courseFee,
+              totalAmount,
+              generatedAt: new Date()
+            }
+          }
+        },
+        { new: true }
+      );
 
-      // Enroll user in course
-      const user = await User.findById(userId);
-      user.enrolledCourses.push({
-        courseId: payment.courseId,
-        status: 'purchased',
-        paymentId: razorpay_payment_id,
-        amount: payment.amount / 100, // Convert back to rupees
-        enrolledAt: new Date()
-      });
-      await user.save();
+      if (!updatedPayment) {
+        const existing = await Payment.findById(payment._id);
+        return res.json({
+          status: 'success',
+          message: 'Payment already verified',
+          data: {
+            paymentId: existing.razorpayPaymentId,
+            courseId: existing.courseId,
+            invoice: existing.invoice,
+            paymentRecordId: existing._id
+          }
+        });
+      }
+
+      // Atomically enroll user if not already enrolled in this course
+      await User.updateOne(
+        { _id: userId, 'enrolledCourses.courseId': { $ne: updatedPayment.courseId } },
+        {
+          $push: {
+            enrolledCourses: {
+              courseId: updatedPayment.courseId,
+              status: 'purchased',
+              paymentId: razorpay_payment_id,
+              amount: updatedPayment.amount / 100,
+              enrolledAt: new Date()
+            }
+          }
+        }
+      );
 
       res.json({
         status: 'success',
         message: 'Payment verified and course enrolled successfully',
         data: {
           paymentId: razorpay_payment_id,
-          courseId: payment.courseId,
-          invoice: payment.invoice,
-          paymentRecordId: payment._id
+          courseId: updatedPayment.courseId,
+          invoice: updatedPayment.invoice,
+          paymentRecordId: updatedPayment._id
         }
       });
     } catch (error) {
@@ -305,6 +386,7 @@ class PaymentController {
       let totalPayments;
 
       if (search) {
+        const safeSearch = escapeRegex(search);
         // Search with aggregation pipeline
         const pipeline = [
           {
@@ -312,7 +394,17 @@ class PaymentController {
               from: 'users',
               localField: 'userId',
               foreignField: '_id',
-              as: 'user'
+              as: 'user',
+              pipeline: [
+                {
+                  $project: {
+                    _id: 1,
+                    username: 1,
+                    email: 1,
+                    googleProfile: { name: 1, email: 1 }
+                  }
+                }
+              ]
             }
           },
           {
@@ -320,18 +412,23 @@ class PaymentController {
               from: 'courses',
               localField: 'courseId',
               foreignField: '_id',
-              as: 'course'
+              as: 'course',
+              pipeline: [
+                {
+                  $project: { _id: 1, title: 1, price: 1 }
+                }
+              ]
             }
           },
           {
             $match: {
               ...filter,
               $or: [
-                { 'user.googleProfile.name': { $regex: search, $options: 'i' } },
-                { 'user.googleProfile.email': { $regex: search, $options: 'i' } },
-                { 'user.email': { $regex: search, $options: 'i' } },
-                { 'course.title': { $regex: search, $options: 'i' } },
-                { 'razorpayPaymentId': { $regex: search, $options: 'i' } }
+                { 'user.googleProfile.name': { $regex: safeSearch, $options: 'i' } },
+                { 'user.googleProfile.email': { $regex: safeSearch, $options: 'i' } },
+                { 'user.email': { $regex: safeSearch, $options: 'i' } },
+                { 'course.title': { $regex: safeSearch, $options: 'i' } },
+                { 'razorpayPaymentId': { $regex: safeSearch, $options: 'i' } }
               ]
             }
           },

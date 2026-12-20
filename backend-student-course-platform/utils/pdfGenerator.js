@@ -1,13 +1,41 @@
 const pdf = require('html-pdf');
-const path = require('path');
+
+const escapeHtml = (value) => {
+  if (value === null || value === undefined) return '';
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/`/g, '&#96;');
+};
+
+const formatDateSafe = (value) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : escapeHtml(date.toLocaleDateString('en-IN'));
+};
 
 class PDFGenerator {
   static generateReceiptHTML(invoiceData) {
+    const safeInvoiceNumber = escapeHtml(invoiceData.invoiceNumber);
+    const safePaymentId = escapeHtml(invoiceData.paymentId);
+    const safePaymentDate = formatDateSafe(invoiceData.paymentDate);
+    const safeStudentName = escapeHtml(invoiceData.studentName);
+    const safeStudentEmail = escapeHtml(invoiceData.studentEmail);
+    const safeInvoiceDate = formatDateSafe(invoiceData.invoiceDate);
+    const safeCourseTitle = escapeHtml(invoiceData.courseTitle);
+    const safeCourseDescription = escapeHtml(invoiceData.courseDescription || '');
+    const safeRegistrationFee = escapeHtml(Number(invoiceData.registrationFee) || 0);
+    const safeCourseFee = escapeHtml(Number(invoiceData.courseFee) || 0);
+    const safeTotalAmount = escapeHtml(Number(invoiceData.totalAmount) || 0);
+
     return `
     <!DOCTYPE html>
     <html>
     <head>
         <meta charset="utf-8">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';">
         <title>Payment Receipt</title>
         <style>
             body { font-family: Arial, sans-serif; margin: 0; padding: 20px; }
@@ -34,45 +62,45 @@ class PDFGenerator {
         <div class="invoice-info">
             <div class="invoice-details">
                 <div class="label">Invoice Number:</div>
-                <div class="value">${invoiceData.invoiceNumber}</div>
+                <div class="value">${safeInvoiceNumber}</div>
                 
                 <div class="label">Payment ID:</div>
-                <div class="value">${invoiceData.paymentId}</div>
+                <div class="value">${safePaymentId}</div>
                 
                 <div class="label">Payment Date:</div>
-                <div class="value">${new Date(invoiceData.paymentDate).toLocaleDateString('en-IN')}</div>
+                <div class="value">${safePaymentDate}</div>
             </div>
             
             <div class="student-details">
                 <div class="label">Student Name:</div>
-                <div class="value">${invoiceData.studentName}</div>
+                <div class="value">${safeStudentName}</div>
                 
                 <div class="label">Email:</div>
-                <div class="value">${invoiceData.studentEmail}</div>
+                <div class="value">${safeStudentEmail}</div>
                 
                 <div class="label">Invoice Date:</div>
-                <div class="value">${new Date(invoiceData.invoiceDate).toLocaleDateString('en-IN')}</div>
+                <div class="value">${safeInvoiceDate}</div>
             </div>
         </div>
 
         <div class="course-section">
             <div class="label">Course Details:</div>
-            <div style="font-size: 16px; font-weight: bold; margin: 10px 0;">${invoiceData.courseTitle}</div>
-            <div style="color: #666;">${invoiceData.courseDescription || ''}</div>
+            <div style="font-size: 16px; font-weight: bold; margin: 10px 0;">${safeCourseTitle}</div>
+            <div style="color: #666;">${safeCourseDescription}</div>
         </div>
 
         <div class="fee-breakdown">
             <div class="fee-row">
                 <span>Registration Fee</span>
-                <span>₹${invoiceData.registrationFee}</span>
+                <span>₹${safeRegistrationFee}</span>
             </div>
             <div class="fee-row">
                 <span>Course Fee</span>
-                <span>₹${invoiceData.courseFee}</span>
+                <span>₹${safeCourseFee}</span>
             </div>
             <div class="fee-row">
                 <span>Total Amount</span>
-                <span>₹${invoiceData.totalAmount}</span>
+                <span>₹${safeTotalAmount}</span>
             </div>
         </div>
 
@@ -90,6 +118,7 @@ class PDFGenerator {
       const html = this.generateReceiptHTML(invoiceData);
       const options = {
         format: 'A4',
+        localUrlAccess: false,
         border: {
           top: '0.5in',
           right: '0.5in',

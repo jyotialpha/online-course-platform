@@ -19,10 +19,8 @@ const authenticateToken = (req, res, next) => {
 
   jwt.verify(token, process.env.JWT_SECRET, (err, user) => {
     if (err) {
-      // console.log('Auth middleware: Invalid token:', err.message);
-      return res.status(403).json({ message: 'Invalid token' });
+      return res.status(401).json({ message: err.name === 'TokenExpiredError' ? 'Token expired' : 'Invalid token' });
     }
-    // console.log('Auth middleware: User authenticated:', user);
     req.user = user;
     next();
   });
@@ -30,13 +28,9 @@ const authenticateToken = (req, res, next) => {
 
 const restrictTo = (...roles) => {
   return (req, res, next) => {
-    // console.log('RestrictTo middleware: Checking roles:', roles);
-    // console.log('RestrictTo middleware: User role:', req.user?.role);
-    if (!roles.includes(req.user.role)) {
-      // console.log('RestrictTo middleware: Access denied for role:', req.user?.role);
+    if (!req.user || !roles.includes(req.user.role)) {
       return res.status(403).json({ message: 'Access denied' });
     }
-    // console.log('RestrictTo middleware: Access granted for role:', req.user?.role);
     next();
   };
 };

@@ -12,13 +12,32 @@ const InvoiceModal = ({ isOpen, onClose, invoiceData }) => {
     });
   };
 
+  const escapeHtml = (value) =>
+    String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
   const handleDownload = () => {
-    const printContent = document.getElementById('invoice-content').innerHTML;
-    const printWindow = window.open('', '_blank');
-    printWindow.document.write(`
+    const printEl = document.getElementById('invoice-content');
+    if (!printEl) return;
+
+    const printWindow = window.open('', '_blank', 'noopener,noreferrer');
+    if (!printWindow) {
+      alert('Please allow pop-ups to print or download your invoice.');
+      return;
+    }
+
+    const doc = printWindow.document;
+    doc.open();
+    doc.write(`
+      <!DOCTYPE html>
       <html>
         <head>
-          <title>Invoice - ${invoiceData.invoiceNumber}</title>
+          <meta charset="utf-8" />
+          <title>Invoice - ${escapeHtml(invoiceData.invoiceNumber)}</title>
           <style>
             body { font-family: Arial, sans-serif; margin: 20px; }
             .invoice-header { text-align: center; margin-bottom: 30px; }
@@ -29,10 +48,11 @@ const InvoiceModal = ({ isOpen, onClose, invoiceData }) => {
             .total-row { font-weight: bold; background-color: #f9f9f9; }
           </style>
         </head>
-        <body>${printContent}</body>
+        <body></body>
       </html>
     `);
-    printWindow.document.close();
+    doc.close();
+    doc.body.appendChild(doc.importNode(printEl, true));
     printWindow.print();
   };
 

@@ -31,51 +31,25 @@ function GoogleLoginButton() {
 
     // Initialize Google Identity Services
     if (window.google?.accounts?.oauth2) {
-      // Request OAuth token
-      const response = await window.google.accounts.oauth2.initTokenClient({
+      const tokenClient = window.google.accounts.oauth2.initTokenClient({
         client_id: import.meta.env.VITE_GOOGLE_CLIENT_ID,
         scope: 'https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/userinfo.email',
+        error_callback: () => {
+          setIsLoading(false);
+          setError('Google sign-in was cancelled or failed. Please try again.');
+        },
         callback: async (tokenResponse) => {
-          if (tokenResponse.access_token) {
+          if (tokenResponse?.access_token) {
             try {
-              // Get user profile
-              const profileResponse = await fetch(
-                'https://www.googleapis.com/oauth2/v3/userinfo',
-                {
-                  headers: {
-                    Authorization: `Bearer ${tokenResponse.access_token}`,
-                  },
-                }
-              );
-              const profile = await profileResponse.json();
-
-              // Send to backend using the API service
+              // Send the Google OAuth access token to the backend for server-side verification
               const backendResponse = await googleSignIn({
-                googleId: profile.sub,
-                name: profile.name,
-                photoUrl: profile.picture,
-                email: profile.email,
+                accessToken: tokenResponse.access_token
               });
 
               const data = backendResponse.data;
               
-              // Handle response
               if (data.token && data.user) {
-                // Store user data in localStorage
-                localStorage.setItem('user', JSON.stringify({
-                  ...data.user,
-                  role: 'student',
-                  purchasedCourses: []
-                }));
-                
-                // Login with token and user data
-                login(data.token, {
-                  ...data.user,
-                  role: 'student',
-                  purchasedCourses: []
-                });
-                
-                // Redirect to student dashboard
+                login(data.token, data.user);
                 navigate('/student/dashboard');
               } else {
                 console.error('Login failed:', data.message);
@@ -83,16 +57,21 @@ function GoogleLoginButton() {
               }
             } catch (error) {
               console.error('Error during Google login:', error);
-              setError('Google login failed. Please try again.');
+              setError(error.response?.data?.message || 'Google login failed. Please try again.');
             } finally {
               setIsLoading(false);
             }
+          } else {
+            setIsLoading(false);
+            setError('Google login failed. Please try again.');
           }
         },
       });
 
-      // Request authorization
-      response.requestAccessToken();
+      tokenClient.requestAccessToken();
+    } else {
+      setIsLoading(false);
+      setError('Google Sign-In is unavailable. Please refresh the page and try again.');
     }
   };
 
