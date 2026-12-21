@@ -1,4 +1,5 @@
 const courseService = require('../services/courseService');
+const courseRepository = require('../repositories/courseRepository');
 
 class CourseController {
   async createCourse(req, res, next) {
@@ -84,13 +85,9 @@ class CourseController {
       const sort = {};
       sort[sortBy] = sortOrder === 'asc' ? 1 : -1;
       
-      // Run all 4 independent DB queries in parallel
-      const [totalCourses, courses, totalChapters, totalQuestions] = await Promise.all([
-        courseService.getCourseCount(filter),
-        courseService.getCoursesWithPagination(filter, sort, skip, limit),
-        courseService.getTotalChapters(filter),
-        courseService.getTotalQuestions(filter)
-      ]);
+      // Fast single-pass summary & lightweight page (excludes all questions/PDFs from payload!)
+      const { totalCourses, courses, totalChapters, totalQuestions } =
+        await courseRepository.getAdminSummaryAndPage(filter, sort, skip, limit);
       
       // console.log('Courses found:', courses.length);
       // console.log('Total courses:', totalCourses);

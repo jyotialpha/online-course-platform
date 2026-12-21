@@ -472,7 +472,9 @@ const AdminDashboardContent = () => {
                         </span>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
-                        <span className="text-sm text-gray-900">{course.chapters?.length || 0} chapters</span>
+                        <span className="text-sm text-gray-900">
+                          {course.chapterCount ?? course.chapters?.length ?? 0} chapters
+                        </span>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span className="text-sm text-gray-500">

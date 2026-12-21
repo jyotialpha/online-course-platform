@@ -129,15 +129,103 @@ class CourseRepository {
     }
   }
 
-  async getWithPagination(filter = {}, sort = {}, skip = 0, limit = 10) {
+  async getWithPagination(filter = {}, sort = {}, skip = 0, limit = 10, projection = null) {
     try {
-      return await Course.find(filter)
+      const query = Course.find(filter);
+      if (projection) query.select(projection);
+      return await query
         .sort(sort)
         .skip(skip)
         .limit(limit)
         .lean();
     } catch (error) {
       throw new Error(`Error retrieving paginated courses: ${error.message}`);
+    }
+  }
+
+  // Ultra-fast single-pass summary for Admin Course Management (NO questions/PDFs transferred!)
+  async getAdminSummaryAndPage(filter = {}, sort = {}, skip = 0, limit = 10) {
+    try {
+      const [statsAgg, courses] = await Promise.all([
+        Course.aggregate([
+          { $match: filter },
+          {
+            $project: {
+              chapterCount: {
+                $reduce: {
+                  input: { $ifNull: ['$subjects', []] },
+                  initialValue: 0,
+                  in: { $add: ['$$value', { $size: { $ifNull: ['$$this.chapters', []] } }] }
+                }
+              },
+              questionCount: {
+                $reduce: {
+                  input: { $ifNull: ['$subjects', []] },
+                  initialValue: 0,
+                  in: {
+                    $add: [
+                      '$$value',
+                      {
+                        $reduce: {
+                          input: { $ifNull: ['$$this.chapters', []] },
+                          initialValue: 0,
+                          in: { $add: ['$$value', { $size: { $ifNull: ['$$this.questions', []] } }] }
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            $group: {
+              _id: null,
+              totalCourses: { $sum: 1 },
+              totalChapters: { $sum: '$chapterCount' },
+              totalQuestions: { $sum: '$questionCount' }
+            }
+          }
+        ]),
+        Course.aggregate([
+          { $match: filter },
+          { $sort: sort },
+          { $skip: skip },
+          { $limit: limit },
+          {
+            $project: {
+              title: 1,
+              description: 1,
+              price: 1,
+              isFree: 1,
+              thumbnail: 1,
+              isDeleted: 1,
+              status: 1,
+              expiresAt: 1,
+              createdAt: 1,
+              updatedAt: 1,
+              subjectCount: { $size: { $ifNull: ['$subjects', []] } },
+              chapterCount: {
+                $reduce: {
+                  input: { $ifNull: ['$subjects', []] },
+                  initialValue: 0,
+                  in: { $add: ['$$value', { $size: { $ifNull: ['$$this.chapters', []] } }] }
+                }
+              }
+            }
+          }
+        ])
+      ]);
+
+      const stats = statsAgg[0] || {
+        totalCourses: 0,
+        totalChapters: 0,
+        totalQuestions: 0
+      };
+
+      return { courses, ...stats };
+    } catch (error) {
+      throw new Error(`Error retrieving admin courses summary: ${error.message}`);
     }
   }
 
