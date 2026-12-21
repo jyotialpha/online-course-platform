@@ -175,16 +175,26 @@ class StudentController {
       });
 
       const courseObjectIds = [...courseIdSet].map((id) => new mongoose.Types.ObjectId(id));
+      const rawTests = student.testResults || [];
+      const hasAttempts = rawTests.length > 0;
 
-      // Load course metadata and enrolled peer summaries in parallel (no duplicate Course.find, no peer answers!)
+      // Load slim course metadata and enrolled peer summaries in parallel (skip peer query if no attempts!)
       const [courses, peerStudents] = await Promise.all([
-        Course.find({ _id: { $in: courseObjectIds } }).lean(),
-        User.find({
-          role: 'student',
-          'enrolledCourses.courseId': { $in: courseObjectIds }
-        })
-          .select('_id enrolledCourses.courseId testResults.courseId testResults.chapterId testResults.score testResults.timeSpent testResults.completedAt')
-          .lean()
+        courseObjectIds.length > 0
+          ? Course.find({ _id: { $in: courseObjectIds } })
+              .select(
+                'title price isDeleted status subjects.title subjects.chapters._id subjects.chapters.title subjects.chapters.testDuration subjects.chapters.questions._id subjects.chapters.questions.question subjects.chapters.questions.options subjects.chapters.questions.correctAnswer subjects.chapters.questions.explanation'
+              )
+              .lean()
+          : [],
+        hasAttempts && courseObjectIds.length > 0
+          ? User.find({
+              role: 'student',
+              'enrolledCourses.courseId': { $in: courseObjectIds }
+            })
+              .select('_id enrolledCourses.courseId testResults.courseId testResults.chapterId testResults.score testResults.timeSpent testResults.completedAt')
+              .lean()
+          : []
       ]);
 
       const courseMap = new Map();
@@ -205,54 +215,79 @@ class StudentController {
         }
       }
 
-      // Build rank cache for every (courseId, chapterId) attempted by this student
+      // Single-pass index of enrolled peer counts & best attempts per (courseId, chapterId)
       const rankCache = new Map();
-      const rawTests = student.testResults || [];
       const uniqueAttemptPairs = new Set(
         rawTests
           .filter((t) => t.courseId && t.chapterId)
           .map((t) => `${t.courseId.toString()}:${t.chapterId.toString()}`)
       );
 
-      for (const pairKey of uniqueAttemptPairs) {
-        const [cId, chId] = pairKey.split(':');
-        const enrolledPeers = peerStudents.filter((p) =>
-          (p.enrolledCourses || []).some((e) => e.courseId && e.courseId.toString() === cId)
-        );
-        const totalEnrolled = enrolledPeers.length;
+      if (uniqueAttemptPairs.size > 0 && peerStudents.length > 0) {
+        const enrolledCountByCourse = new Map();
+        const attemptsByPairAndPeer = new Map(); // pairKey -> Map(peerId -> attempts[])
 
-        const entries = [];
-        for (const peer of enrolledPeers) {
-          const peerAttempts = (peer.testResults || []).filter(
-            (r) =>
-              r.courseId &&
-              r.chapterId &&
-              r.courseId.toString() === cId &&
-              r.chapterId.toString() === chId
-          );
-          if (peerAttempts.length > 0) {
-            const best = getBestAttempt(peerAttempts);
-            entries.push({
-              userId: peer._id.toString(),
-              bestScore: best.score,
-              timeSpent: Number(best.timeSpent) || 0,
-              completedAt: best.completedAt
-            });
+        for (const peer of peerStudents) {
+          const peerId = peer._id.toString();
+          const peerCourseSet = new Set();
+          for (const e of peer.enrolledCourses || []) {
+            if (e.courseId) {
+              const cid = e.courseId.toString();
+              if (!peerCourseSet.has(cid)) {
+                peerCourseSet.add(cid);
+                enrolledCountByCourse.set(cid, (enrolledCountByCourse.get(cid) || 0) + 1);
+              }
+            }
+          }
+          for (const r of peer.testResults || []) {
+            if (!r.courseId || !r.chapterId) continue;
+            const cid = r.courseId.toString();
+            if (!peerCourseSet.has(cid)) continue;
+            const pairKey = `${cid}:${r.chapterId.toString()}`;
+            if (!uniqueAttemptPairs.has(pairKey)) continue;
+            let byPeer = attemptsByPairAndPeer.get(pairKey);
+            if (!byPeer) {
+              byPeer = new Map();
+              attemptsByPairAndPeer.set(pairKey, byPeer);
+            }
+            let list = byPeer.get(peerId);
+            if (!list) {
+              list = [];
+              byPeer.set(peerId, list);
+            }
+            list.push(r);
           }
         }
 
-        entries.sort((a, b) => {
-          if (b.bestScore !== a.bestScore) return b.bestScore - a.bestScore;
-          if (a.timeSpent !== b.timeSpent) return a.timeSpent - b.timeSpent;
-          return new Date(a.completedAt) - new Date(b.completedAt);
-        });
-
-        const studentIdx = entries.findIndex((e) => e.userId === student._id.toString());
-        rankCache.set(pairKey, {
-          rank: studentIdx >= 0 ? studentIdx + 1 : null,
-          totalParticipants: entries.length,
-          totalEnrolled
-        });
+        const studentIdStr = student._id.toString();
+        for (const pairKey of uniqueAttemptPairs) {
+          const [cId] = pairKey.split(':');
+          const totalEnrolled = enrolledCountByCourse.get(cId) || 0;
+          const byPeer = attemptsByPairAndPeer.get(pairKey);
+          const entries = [];
+          if (byPeer) {
+            for (const [peerId, peerAttempts] of byPeer.entries()) {
+              const best = getBestAttempt(peerAttempts);
+              entries.push({
+                userId: peerId,
+                bestScore: best.score,
+                timeSpent: Number(best.timeSpent) || 0,
+                completedAt: best.completedAt
+              });
+            }
+          }
+          entries.sort((a, b) => {
+            if (b.bestScore !== a.bestScore) return b.bestScore - a.bestScore;
+            if (a.timeSpent !== b.timeSpent) return a.timeSpent - b.timeSpent;
+            return new Date(a.completedAt) - new Date(b.completedAt);
+          });
+          const studentIdx = entries.findIndex((e) => e.userId === studentIdStr);
+          rankCache.set(pairKey, {
+            rank: studentIdx >= 0 ? studentIdx + 1 : null,
+            totalParticipants: entries.length,
+            totalEnrolled
+          });
+        }
       }
 
       // Group student's own attempts by chapter to assign accurate attemptNumber & isBest
@@ -462,9 +497,7 @@ class StudentController {
             googleProfile: student.googleProfile || {},
             email: student.email,
             username: student.username,
-            createdAt: student.createdAt,
-            enrolledCourses: student.enrolledCourses || [],
-            testResults: student.testResults || []
+            createdAt: student.createdAt
           },
           summary: {
             totalEnrolled: enrolledCoursesDetailed.length,
