@@ -1,14 +1,10 @@
 require('dotenv').config();
 const express = require('express');
-const crypto = require('crypto');
 const mongoose = require('mongoose');
 const cookieParser = require('cookie-parser');
+const compression = require('compression');
 const helmet = require('helmet');
 const cors = require('cors');
-const session = require('express-session');
-const MongoStore = require('connect-mongo');
-const passport = require('passport');
-const path = require('path');
 
 // Routes
 const authRoutes = require('./routes/auth');
@@ -56,6 +52,8 @@ const allowedOrigins = new Set([
     : [])
 ]);
 
+app.use(compression({ threshold: 1024 }));
+
 app.use(cors({
   origin: (origin, callback) => {
     // Allow non-browser requests (no Origin header) or explicitly allowed origins
@@ -64,30 +62,13 @@ app.use(cors({
     }
     return callback(new AppError('Not allowed by CORS', 403));
   },
-  credentials: true
+  credentials: true,
+  maxAge: 86400 // Cache CORS preflight OPTIONS requests for 24 hours
 }));
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 app.use(cookieParser());
-
-// Session configuration (only mount when MONGO_URI is available and secret is safe)
-if (process.env.MONGO_URI && (process.env.SESSION_SECRET || process.env.NODE_ENV !== 'production')) {
-  app.use(session({
-    secret: process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex'),
-    resave: false,
-    saveUninitialized: false,
-    store: MongoStore.create({ mongoUrl: process.env.MONGO_URI }),
-    cookie: {
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: process.env.NODE_ENV === 'production',
-      maxAge: 24 * 60 * 60 * 1000 // 24 hours
-    }
-  }));
-  app.use(passport.initialize());
-  app.use(passport.session());
-}
 
 // Root & health endpoints (work immediately even before DB connection)
 app.get('/', (req, res) => {

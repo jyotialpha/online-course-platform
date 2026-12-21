@@ -49,7 +49,7 @@ function StudentDashboard() {
     try {
       const token = localStorage.getItem('token');
       const [allCoursesRes, myCoursesRes] = await Promise.all([
-        fetch(`${API_BASE_URL}/api/public/courses?limit=50`),
+        fetch(`${API_BASE_URL}/api/public/courses?page=1&limit=1`),
         fetch(`${API_BASE_URL}/api/protected/student/my-courses`, {
           headers: { Authorization: `Bearer ${token}` },
         }),
@@ -59,9 +59,6 @@ function StudentDashboard() {
         const allCoursesData = await allCoursesRes.json();
         const myCoursesData = await myCoursesRes.json();
 
-        const visibleAll = (allCoursesData.data?.courses || []).filter(
-          (c) => c && c._id && c.isDeleted !== true && c.status !== 'deleted'
-        );
         const visibleMine = (myCoursesData.data?.courses || []).filter(
           (c) =>
             c &&
@@ -74,27 +71,20 @@ function StudentDashboard() {
         );
 
         setStats({
-          totalCourses: visibleAll.length,
+          totalCourses:
+            typeof allCoursesData.totalCourses === 'number'
+              ? allCoursesData.totalCourses
+              : (allCoursesData.data?.courses || []).length,
           enrolledCourses: visibleMine.length,
         });
 
         const top = visibleMine.slice(0, 3);
         setRecentCourses(top);
 
-        const progressResults = await Promise.all(
-          top.map(async (course) => {
-            try {
-              const p = await progressService.getCourseProgress(course._id);
-              return { courseId: course._id, progress: p.data.progress };
-            } catch {
-              return { courseId: course._id, progress: null };
-            }
-          })
-        );
-
+        // Reuse embedded progress from my-courses (eliminates 3 extra API calls!)
         const map = {};
-        progressResults.forEach(({ courseId, progress }) => {
-          map[courseId] = progress;
+        top.forEach((course) => {
+          map[course._id] = course.progress || null;
         });
         setCourseProgress(map);
       }

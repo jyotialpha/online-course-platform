@@ -51,4 +51,8 @@ const userSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now }
 });
 
+userSchema.index({ role: 1, createdAt: -1 });
+userSchema.index({ role: 1, 'enrolledCourses.courseId': 1 });
+userSchema.index({ role: 1, 'testResults.courseId': 1 });
+
 module.exports = mongoose.model('User', userSchema);

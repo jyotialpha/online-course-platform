@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -64,44 +64,14 @@ const AdminDashboardContent = () => {
     return null;
   }
 
+  const searchTimerRef = useRef(null);
+
   useEffect(() => {
-    // // Debug authentication state
-    // console.log('Current user state:', user);
-    // console.log('LocalStorage token:', localStorage.getItem('token'));
-    // console.log('LocalStorage user:', localStorage.getItem('user'));
-    
-    // First test the API connection
-    testAPIConnection();
-    // Fetch courses with initial pagination
     fetchCourses(1, '', 'createdAt', 'desc');
-  }, [user]);
-
-  const testAPIConnection = async () => {
-    try {
-      // console.log('Testing API connection...');
-      
-      const token = localStorage.getItem('token');
-      const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
-
-      // Test backend health
-      const healthResponse = await fetch(`${API_BASE_URL}/health`);
-      await healthResponse.json();
-      
-      // Test admin routes
-      const response = await fetch(`${API_BASE_URL}/api/admin/test`, {
-        headers: authHeaders
-      });
-      await response.json();
-      
-      // Test database status
-      const dbResponse = await fetch(`${API_BASE_URL}/api/admin/db-status`, {
-        headers: authHeaders
-      });
-      await dbResponse.json();
-    } catch (error) {
-      // console.error('API connection test failed:', error);
-    }
-  };
+    return () => {
+      if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    };
+  }, [user.isAuthenticated, user.role]);
 
   const fetchCourses = async (page = 1, search = searchTerm, sort = sortBy, order = sortOrder, limit = pageSize) => {
     try {
@@ -255,12 +225,15 @@ const AdminDashboardContent = () => {
     fetchCourses(1, searchTerm, sortBy, sortOrder, newPageSize);
   };
 
-  // Search handler with debouncing
+  // Search handler with 300ms debounce
   const handleSearch = (value) => {
-    setPaginationLoading(true);
     setSearchTerm(value);
     setCurrentPage(1); // Reset to first page when searching
-    fetchCourses(1, value, sortBy, sortOrder);
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = setTimeout(() => {
+      setPaginationLoading(true);
+      fetchCourses(1, value, sortBy, sortOrder);
+    }, 300);
   };
 
   // Sort handler

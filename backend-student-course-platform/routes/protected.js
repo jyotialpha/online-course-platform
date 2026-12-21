@@ -116,19 +116,21 @@ router.post('/protected/student/enroll/:courseId', authenticateToken, restrictTo
 router.get('/protected/student/my-courses', authenticateToken, restrictTo('student'), async (req, res, next) => {
   try {
     const userId = req.user.id;
-    console.log('Fetching my-courses for user:', userId);
     
-    const user = await User.findById(userId).populate('enrolledCourses.courseId');
+    const user = await User.findById(userId)
+      .select('enrolledCourses')
+      .populate({
+        path: 'enrolledCourses.courseId',
+        select: 'title description price isFree thumbnail status isDeleted expiresAt createdAt subjects.title subjects.chapters._id subjects.chapters.title subjects.chapters.description subjects.chapters.testDuration subjects.chapters.pdf'
+      })
+      .lean();
     
     if (!user) {
-      console.log('User not found:', userId);
       return res.status(404).json({ message: 'User not found' });
     }
     
-    console.log('User found, enrolled courses count:', user.enrolledCourses.length);
-    
     // Exclude hard-deleted and soft-deleted courses so students never see them
-    const enrolledCourses = user.enrolledCourses
+    const enrolledCourses = (user.enrolledCourses || [])
       .filter(enrollment => {
         const c = enrollment.courseId;
         if (!c || !c._id) return false;
@@ -145,6 +147,13 @@ router.get('/protected/student/my-courses', authenticateToken, restrictTo('stude
         
         return {
           ...course,
+          progress: enrollment.progress || {
+            completedChapters: [],
+            lastAccessedChapter: '',
+            lastAccessedAt: null,
+            overallProgress: 0,
+            timeSpent: 0
+          },
           enrollmentDetails: {
             enrolledAt: enrollment.enrolledAt,
             status: course.status || enrollment.status,
@@ -152,8 +161,6 @@ router.get('/protected/student/my-courses', authenticateToken, restrictTo('stude
           }
         };
       });
-    
-    console.log('Processed enrolled courses count:', enrolledCourses.length);
     
     res.json({
       status: 'success',
@@ -177,12 +184,16 @@ router.get('/protected/student/course/:courseId', authenticateToken, restrictTo(
     const { courseId } = req.params;
     const userId = req.user.id;
     
-    // Check if user is enrolled
-    const user = await User.findById(userId).select('enrolledCourses');
+    // Run user enrollment check and course fetch in parallel
+    const [user, courseResult] = await Promise.all([
+      User.findById(userId).select('enrolledCourses.courseId').lean(),
+      courseRepository.getByIdForStudent(courseId).catch((err) => ({ __error: err }))
+    ]);
+
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
-    const isEnrolled = user.enrolledCourses.some(enrollment => 
+    const isEnrolled = (user.enrolledCourses || []).some(enrollment => 
       enrollment.courseId.toString() === courseId
     );
     
@@ -190,14 +201,8 @@ router.get('/protected/student/course/:courseId', authenticateToken, restrictTo(
       return res.status(403).json({ message: 'Not enrolled in this course' });
     }
     
-    try {
-      const course = await courseRepository.getByIdForStudent(courseId);
-      
-      res.json({
-        status: 'success',
-        data: { course: sanitizeCourseForEnrolledStudent(course) }
-      });
-    } catch (courseError) {
+    if (courseResult && courseResult.__error) {
+      const courseError = courseResult.__error;
       if (courseError.message === 'COURSE_DELETED') {
         return res.status(410).json({
           status: 'error',
@@ -205,7 +210,6 @@ router.get('/protected/student/course/:courseId', authenticateToken, restrictTo(
           message: 'This course has been removed by the administrator'
         });
       }
-      
       if (courseError.message === 'COURSE_EXPIRED') {
         return res.status(410).json({
           status: 'error',
@@ -213,9 +217,13 @@ router.get('/protected/student/course/:courseId', authenticateToken, restrictTo(
           message: 'This course has expired. Access is no longer available.'
         });
       }
-      
       throw courseError;
     }
+
+    res.json({
+      status: 'success',
+      data: { course: sanitizeCourseForEnrolledStudent(courseResult) }
+    });
   } catch (error) {
     next(error);
   }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
@@ -94,11 +94,16 @@ const StudentDetails = () => {
     fetchStudents(1, searchTerm, sortBy, sortOrder, newPageSize);
   };
 
+  const searchTimerRef = useRef(null);
+
   const handleSearch = (value) => {
-    setPaginationLoading(true);
     setSearchTerm(value);
     setCurrentPage(1);
-    fetchStudents(1, value, sortBy, sortOrder);
+    if (searchTimerRef.current) clearTimeout(searchTimerRef.current);
+    searchTimerRef.current = setTimeout(() => {
+      setPaginationLoading(true);
+      fetchStudents(1, value, sortBy, sortOrder);
+    }, 300);
   };
 
   const handleSort = (field, order) => {

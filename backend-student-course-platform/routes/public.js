@@ -16,14 +16,19 @@ router.get('/courses', async (req, res, next) => {
       isDeleted: { $ne: true },
       status: { $nin: ['deleted', 'expired'] }
     };
-    const courses = await courseService.getCoursesWithPagination(filter, { createdAt: -1 }, skip, limit);
+    const [courses, totalCourses] = await Promise.all([
+      courseService.getCoursesWithPagination(filter, { createdAt: -1 }, skip, limit),
+      courseService.getCourseCount(filter)
+    ]);
     
     // Strip paid PDF URLs and mock test questions/answers
     const sanitizedCourses = courses.map(sanitizeCourseForPublic);
     
+    res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
     res.json({
       status: 'success',
       results: sanitizedCourses.length,
+      totalCourses,
       data: { courses: sanitizedCourses }
     });
   } catch (error) {

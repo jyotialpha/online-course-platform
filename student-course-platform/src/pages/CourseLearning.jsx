@@ -108,10 +108,17 @@ function CourseLearning() {
 
     const chapter = course?.subjects?.[subjectIndex]?.chapters?.[chapterIndex];
     if (chapter?._id) {
-      progressService
-        .updateChapterProgress(courseId, chapter._id, 0)
-        .then(() => fetchProgress())
-        .catch((err) => console.error('Failed to mark chapter access:', err));
+      const alreadyCompleted = progress?.completedChapters?.includes(chapter._id);
+      if (!alreadyCompleted) {
+        progressService
+          .updateChapterProgress(courseId, chapter._id, 0)
+          .then((res) => {
+            if (res?.data?.progress) {
+              setProgress(res.data.progress);
+            }
+          })
+          .catch((err) => console.error('Failed to mark chapter access:', err));
+      }
     }
 
     window.scrollTo({ top: 0, behavior: 'smooth' });

@@ -1,9 +1,9 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { API_BASE_URL } from '../../config/api';
-import { 
-  BookOpen, 
-  FileText, 
+import {
+  BookOpen,
+  FileText,
   DollarSign,
   ArrowLeft,
   Edit,
@@ -62,7 +62,7 @@ function CourseView() {
   }, [courseId]);
 
   const fetchCourseStudents = useCallback(
-    async (chapterId = selectedChapterId, search = studentSearch) => {
+    async (chapterId = selectedChapterId, search = studentSearch, signal) => {
       setStudentsLoading(true);
       setStudentsError('');
       try {
@@ -76,6 +76,7 @@ function CourseView() {
         const response = await fetch(url, {
           headers: { Authorization: `Bearer ${token}` },
           credentials: 'include',
+          signal,
         });
 
         if (response.ok) {
@@ -94,17 +95,26 @@ function CourseView() {
           setStudentsError(errData.message || 'Failed to load students for this course.');
         }
       } catch (err) {
+        if (err.name === 'AbortError') return;
         console.error('Error fetching course students:', err);
         setStudentsError('Network error while loading students.');
       } finally {
-        setStudentsLoading(false);
+        if (!signal?.aborted) setStudentsLoading(false);
       }
     },
     [courseId, selectedChapterId, studentSearch]
   );
 
   useEffect(() => {
-    fetchCourseStudents(selectedChapterId, studentSearch);
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      fetchCourseStudents(selectedChapterId, studentSearch, controller.signal);
+    }, studentSearch ? 300 : 0);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [courseId, selectedChapterId, studentSearch]);
 
   useEffect(() => {
@@ -230,7 +240,7 @@ function CourseView() {
                 </div>
               </div>
             </div>
-            
+
             <div className="bg-white p-4 rounded-lg border border-gray-200">
               <div className="flex items-center">
                 <BookOpen className="h-8 w-8 text-blue-600 mr-3" />
@@ -240,21 +250,21 @@ function CourseView() {
                 </div>
               </div>
             </div>
-            
+
             <div className="bg-white p-4 rounded-lg border border-gray-200">
               <div className="flex items-center">
                 <FileText className="h-8 w-8 text-purple-600 mr-3" />
                 <div>
                   <p className="text-sm font-medium text-gray-500">Total Questions</p>
                   <p className="text-2xl font-bold text-gray-900">
-                    {course.subjects?.reduce((total, subject) => 
-                      total + (subject.chapters?.reduce((chTotal, chapter) => 
+                    {course.subjects?.reduce((total, subject) =>
+                      total + (subject.chapters?.reduce((chTotal, chapter) =>
                         chTotal + (chapter.questions?.length || 0), 0) || 0), 0) || 0}
                   </p>
                 </div>
               </div>
             </div>
-            
+
             <div className="bg-white p-4 rounded-lg border border-gray-200">
               <div className="flex items-center">
                 <Calendar className="h-8 w-8 text-orange-600 mr-3" />
@@ -303,12 +313,12 @@ function CourseView() {
         {/* Subjects */}
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
           <h2 className="text-xl font-semibold text-gray-900 mb-6">Course Subjects</h2>
-          
+
           {course.subjects && course.subjects.length > 0 ? (
             <div className="space-y-4">
               {course.subjects.map((subject, subjectIndex) => (
                 <div key={subjectIndex} className="border border-gray-200 rounded-lg overflow-hidden">
-                  <div 
+                  <div
                     className="flex justify-between items-center p-4 bg-blue-50 cursor-pointer hover:bg-blue-100"
                     onClick={() => toggleSubject(subjectIndex)}
                   >
@@ -343,7 +353,7 @@ function CourseView() {
                             const chapterKey = `${subjectIndex}-${chapterIndex}`;
                             return (
                               <div key={chapterIndex} className="border border-gray-200 rounded-lg overflow-hidden">
-                                <div 
+                                <div
                                   className="flex justify-between items-center p-3 bg-gray-50 cursor-pointer hover:bg-gray-100"
                                   onClick={() => toggleChapter(subjectIndex, chapterIndex)}
                                 >
@@ -414,7 +424,7 @@ function CourseView() {
                                         </div>
                                       </div>
                                     )}
-                                    
+
                                     {/* Chapter Questions */}
                                     <div className="space-y-3">
                                       <h6 className="font-medium text-gray-900 text-sm">Questions</h6>
@@ -426,7 +436,7 @@ function CourseView() {
                                                 Question {questionIndex + 1}
                                               </h6>
                                               <p className="text-gray-700 text-sm">{question.question}</p>
-                                              
+
                                               {/* Question Image Display */}
                                               {question.questionImage && (
                                                 <div className="mt-2 mb-3">
@@ -441,7 +451,7 @@ function CourseView() {
                                                         e.target.nextSibling.style.display = 'flex';
                                                       }}
                                                     />
-                                                    <div className="w-full h-32 flex items-center justify-center text-gray-400 bg-gray-50 rounded-md" style={{display: 'none'}}>
+                                                    <div className="w-full h-32 flex items-center justify-center text-gray-400 bg-gray-50 rounded-md" style={{ display: 'none' }}>
                                                       <div className="text-center">
                                                         <ImageIcon className="h-8 w-8 mx-auto mb-2" />
                                                         <p className="text-xs">Image not available</p>
@@ -451,7 +461,7 @@ function CourseView() {
                                                 </div>
                                               )}
                                             </div>
-                                            
+
                                             <div className="space-y-1 mb-2">
                                               <p className="text-xs font-medium text-gray-700">Options:</p>
                                               {question.options.map((option, optionIndex) => (
@@ -459,11 +469,10 @@ function CourseView() {
                                                   <span className="mr-2 text-xs font-medium text-gray-700 w-4">
                                                     {String.fromCharCode(65 + optionIndex)}.
                                                   </span>
-                                                  <span className={`text-xs ${
-                                                    optionIndex === question.correctAnswer 
-                                                      ? 'text-green-700 font-semibold' 
+                                                  <span className={`text-xs ${optionIndex === question.correctAnswer
+                                                      ? 'text-green-700 font-semibold'
                                                       : 'text-gray-700'
-                                                  }`}>
+                                                    }`}>
                                                     {option}
                                                   </span>
                                                   {optionIndex === question.correctAnswer && (
@@ -472,7 +481,7 @@ function CourseView() {
                                                 </div>
                                               ))}
                                             </div>
-                                            
+
                                             {question.explanation && (
                                               <div>
                                                 <p className="text-xs font-medium text-gray-700 mb-1">Explanation:</p>
@@ -666,13 +675,12 @@ function CourseView() {
                           <td className="px-4 py-3.5 whitespace-nowrap">
                             {student.rank ? (
                               <span
-                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                                  student.rank === 1
+                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${student.rank === 1
                                     ? 'bg-amber-100 text-amber-800'
                                     : student.rank <= 3
-                                    ? 'bg-blue-100 text-blue-800'
-                                    : 'bg-gray-100 text-gray-700'
-                                }`}
+                                      ? 'bg-blue-100 text-blue-800'
+                                      : 'bg-gray-100 text-gray-700'
+                                  }`}
                               >
                                 {student.rank === 1 && <Trophy className="h-3 w-3" />}
                                 #{student.rank}
@@ -715,9 +723,8 @@ function CourseView() {
                             <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700">
                               {student.attemptsCount}
                               {!selectedChapterId && student.testsAttempted > 0
-                                ? ` (${student.testsAttempted} ${
-                                    student.testsAttempted === 1 ? 'test' : 'tests'
-                                  })`
+                                ? ` (${student.testsAttempted} ${student.testsAttempted === 1 ? 'test' : 'tests'
+                                })`
                                 : ''}
                             </span>
                           ) : (
@@ -727,13 +734,12 @@ function CourseView() {
                         <td className="px-4 py-3.5 whitespace-nowrap text-center">
                           {student.bestScore !== null ? (
                             <span
-                              className={`text-sm font-bold tabular-nums ${
-                                student.bestScore >= 75
+                              className={`text-sm font-bold tabular-nums ${student.bestScore >= 75
                                   ? 'text-emerald-600'
                                   : student.bestScore >= 40
-                                  ? 'text-amber-600'
-                                  : 'text-red-600'
-                              }`}
+                                    ? 'text-amber-600'
+                                    : 'text-red-600'
+                                }`}
                             >
                               {student.bestScore}%
                             </span>

@@ -18,7 +18,12 @@ const connectDB = async () => {
   if (!cached.promise) {
     cached.promise = mongoose
       .connect(uri, {
-        serverSelectionTimeoutMS: 10000,
+        maxPoolSize: 10,
+        minPoolSize: 1,
+        maxIdleTimeMS: 30000,
+        connectTimeoutMS: 8000,
+        socketTimeoutMS: 30000,
+        serverSelectionTimeoutMS: 8000,
         bufferCommands: false
       })
       .then((m) => {

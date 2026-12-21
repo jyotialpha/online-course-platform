@@ -32,7 +32,9 @@ const computeChapterRanking = async (courseId, chapterId, currentUserId) => {
     role: 'student',
     'enrolledCourses.courseId': courseObjectId
   })
-    .select('profile googleProfile.name username testResults')
+    .select(
+      'profile googleProfile.name username testResults._id testResults.courseId testResults.chapterId testResults.attemptNumber testResults.score testResults.correctAnswers testResults.totalQuestions testResults.timeSpent testResults.completedAt'
+    )
     .lean();
 
   const totalEnrolled = enrolledStudents.length;
@@ -241,7 +243,14 @@ router.post('/progress/chapter', authenticateToken, restrictTo('student'), async
       return res.status(400).json({ success: false, message: 'Invalid timeSpent value' });
     }
 
-    const user = await User.findById(userId);
+    // Run User and Course (slim chapter count projection) in parallel
+    const [user, course] = await Promise.all([
+      User.findById(userId).select('enrolledCourses'),
+      Course.findById(courseId)
+        .select('subjects.chapters._id chapters._id')
+        .lean()
+    ]);
+
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
@@ -274,8 +283,7 @@ router.post('/progress/chapter', authenticateToken, restrictTo('student'), async
     enrolledCourse.progress.lastAccessedAt = new Date();
     enrolledCourse.progress.timeSpent += numericTime;
 
-    // Calculate overall progress
-    const course = await Course.findById(courseId);
+    // Calculate overall progress using already-fetched slim course
     if (course) {
       let totalChapters = 0;
       if (course.subjects && course.subjects.length > 0) {
@@ -325,7 +333,12 @@ router.post('/progress/test-result', authenticateToken, restrictTo('student'), a
       return res.status(400).json({ success: false, message: 'Valid courseId, chapterId, and answers are required' });
     }
 
-    const user = await User.findById(userId);
+    // Run User and Course queries in parallel; keep Course lean
+    const [user, course] = await Promise.all([
+      User.findById(userId),
+      Course.findById(courseId).lean()
+    ]);
+
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
@@ -337,7 +350,6 @@ router.post('/progress/test-result', authenticateToken, restrictTo('student'), a
       return res.status(403).json({ success: false, message: 'Course not enrolled' });
     }
 
-    const course = await Course.findById(courseId);
     if (!course || course.isDeleted) {
       return res.status(404).json({ success: false, message: 'Course not found' });
     }
@@ -420,9 +432,17 @@ router.post('/progress/test-result', authenticateToken, restrictTo('student'), a
     const score = Math.round((correctCount / totalQuestions) * 100);
     const chapterIdStr = chapter._id.toString();
 
-    // Snapshot ranking BEFORE saving this attempt to measure score/rank improvement
-    const previousRanking = await computeChapterRanking(courseId, chapterIdStr, userId);
-    const attemptNumber = previousRanking.attemptsCount + 1;
+    // Compute previous best directly from user.testResults (avoids double ranking DB scan!)
+    const previousUserAttempts = (user.testResults || []).filter(
+      (r) =>
+        r.courseId &&
+        r.chapterId &&
+        r.courseId.toString() === courseId.toString() &&
+        r.chapterId.toString() === chapterIdStr
+    );
+    const previousBestAttempt = getBestAttempt(previousUserAttempts);
+    const previousBestScore = previousBestAttempt ? previousBestAttempt.score : null;
+    const attemptNumber = previousUserAttempts.length + 1;
 
     const testResult = {
       courseId,
@@ -442,21 +462,18 @@ router.post('/progress/test-result', authenticateToken, restrictTo('student'), a
     user.testResults.push(testResult);
     await user.save();
 
-    // Recompute authoritative ranking across all enrolled students
+    // Compute authoritative ranking ONCE after saving
     const ranking = await computeChapterRanking(courseId, chapterIdStr, userId);
 
     const improvement = {
       isFirstAttempt: attemptNumber === 1,
-      previousBestScore: previousRanking.bestScore,
-      previousRank: previousRanking.rank,
+      previousBestScore,
+      previousRank: null,
       scoreImproved:
-        previousRanking.bestScore !== null && score > previousRanking.bestScore,
-      rankImproved:
-        previousRanking.rank !== null &&
-        ranking.rank !== null &&
-        ranking.rank < previousRanking.rank,
+        previousBestScore !== null && score > previousBestScore,
+      rankImproved: false,
       newBestScore:
-        previousRanking.bestScore === null || score > previousRanking.bestScore
+        previousBestScore === null || score > previousBestScore
     };
 
     res.json({
@@ -481,24 +498,26 @@ router.get('/mocktest/ranking/:courseId/:chapterId', authenticateToken, restrict
     const { courseId, chapterId } = req.params;
     const userId = req.user.id;
 
-    const user = await User.findById(userId).select('enrolledCourses').lean();
+    const [user, course, ranking] = await Promise.all([
+      User.findById(userId).select('enrolledCourses.courseId').lean(),
+      Course.findById(courseId).select('isDeleted status').lean(),
+      computeChapterRanking(courseId, chapterId, userId)
+    ]);
+
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    const isEnrolled = user.enrolledCourses.some(
+    const isEnrolled = (user.enrolledCourses || []).some(
       (c) => c.courseId && c.courseId.toString() === courseId
     );
     if (!isEnrolled) {
       return res.status(403).json({ success: false, message: 'Course not enrolled' });
     }
 
-    const course = await Course.findById(courseId).select('isDeleted status').lean();
     if (!course || course.isDeleted || course.status === 'deleted') {
       return res.status(410).json({ success: false, message: 'Course has been removed' });
     }
-
-    const ranking = await computeChapterRanking(courseId, chapterId, userId);
 
     res.json({
       success: true,
@@ -519,21 +538,23 @@ router.get('/mocktest/certificate/:courseId/:chapterId', authenticateToken, rest
     const { courseId, chapterId } = req.params;
     const userId = req.user.id;
 
-    const user = await User.findById(userId)
-      .select('profile googleProfile.name username enrolledCourses')
-      .lean();
+    const [user, course, ranking] = await Promise.all([
+      User.findById(userId).select('profile googleProfile.name username enrolledCourses.courseId').lean(),
+      Course.findById(courseId).select('title isDeleted status subjects.title subjects.chapters._id subjects.chapters.title').lean(),
+      computeChapterRanking(courseId, chapterId, userId)
+    ]);
+
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    const isEnrolled = user.enrolledCourses.some(
+    const isEnrolled = (user.enrolledCourses || []).some(
       (c) => c.courseId && c.courseId.toString() === courseId
     );
     if (!isEnrolled) {
       return res.status(403).json({ success: false, message: 'Course not enrolled' });
     }
 
-    const course = await Course.findById(courseId).lean();
     if (!course || course.isDeleted || course.status === 'deleted') {
       return res.status(410).json({ success: false, message: 'Course has been removed' });
     }
@@ -557,7 +578,6 @@ router.get('/mocktest/certificate/:courseId/:chapterId', authenticateToken, rest
       return res.status(404).json({ success: false, message: 'Chapter not found' });
     }
 
-    const ranking = await computeChapterRanking(courseId, chapterId, userId);
     if (!ranking.bestAttempt) {
       return res.status(400).json({
         success: false,
@@ -604,26 +624,32 @@ router.get('/progress/:courseId', authenticateToken, restrictTo('student'), asyn
     const { courseId } = req.params;
     const userId = req.user.id;
 
-    const user = await User.findById(userId).populate('enrolledCourses.courseId');
+    const [user, course] = await Promise.all([
+      User.findById(userId)
+        .select('enrolledCourses testResults._id testResults.courseId testResults.chapterId testResults.score testResults.totalQuestions testResults.correctAnswers testResults.timeSpent testResults.completedAt testResults.attemptNumber')
+        .lean(),
+      Course.findById(courseId).select('isDeleted status').lean()
+    ]);
+
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    const enrolledCourse = user.enrolledCourses.find(
-      course => course.courseId && course.courseId._id && course.courseId._id.toString() === courseId
+    const enrolledCourse = (user.enrolledCourses || []).find(
+      c => c.courseId && c.courseId.toString() === courseId
     );
 
     if (!enrolledCourse) {
       return res.status(404).json({ success: false, message: 'Course not enrolled' });
     }
 
-    if (enrolledCourse.courseId.isDeleted === true || enrolledCourse.courseId.status === 'deleted') {
+    if (!course || course.isDeleted === true || course.status === 'deleted') {
       return res.status(410).json({ success: false, message: 'Course has been removed' });
     }
 
     // Get test results for this course
-    const testResults = user.testResults.filter(
-      result => result.courseId.toString() === courseId
+    const testResults = (user.testResults || []).filter(
+      result => result.courseId && result.courseId.toString() === courseId
     );
 
     res.json({
@@ -700,7 +726,15 @@ router.get('/analytics', authenticateToken, restrictTo('student'), async (req, r
   try {
     const userId = req.user.id;
     const { timeRange = 'all' } = req.query;
-    const user = await User.findById(userId).populate('enrolledCourses.courseId');
+    const user = await User.findById(userId)
+      .select(
+        'enrolledCourses testResults._id testResults.courseId testResults.chapterId testResults.score testResults.totalQuestions testResults.correctAnswers testResults.timeSpent testResults.completedAt testResults.attemptNumber'
+      )
+      .populate({
+        path: 'enrolledCourses.courseId',
+        select: 'title isDeleted status expiresAt'
+      })
+      .lean();
     
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found' });

@@ -368,7 +368,19 @@ function StudentCourses() {
         isOpen={paymentModal.isOpen}
         onClose={() => setPaymentModal({ isOpen: false, course: null })}
         course={paymentModal.course}
-        onSuccess={fetchCourses}
+        onSuccess={() => {
+          const paidCourseId = paymentModal.course?._id;
+          if (paidCourseId) {
+            setEnrolledIds((prev) => {
+              const next = new Set(prev);
+              next.add(paidCourseId);
+              return next;
+            });
+          } else {
+            fetchCourses();
+          }
+          setPaymentModal({ isOpen: false, course: null });
+        }}
       />
     </div>
   );

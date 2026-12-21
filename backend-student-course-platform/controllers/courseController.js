@@ -59,13 +59,11 @@ class CourseController {
       // console.log('Getting all courses...');
       
       // Extract pagination and search parameters
-      const page = parseInt(req.query.page) || 1;
-      const limit = parseInt(req.query.limit) || 10;
+      const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+      const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
       const search = req.query.search || '';
       const sortBy = req.query.sortBy || 'createdAt';
       const sortOrder = req.query.sortOrder || 'desc';
-      
-      // console.log('Pagination params:', { page, limit, search, sortBy, sortOrder });
       
       // Calculate skip value for pagination
       const skip = (page - 1) * limit;
@@ -73,10 +71,11 @@ class CourseController {
       // Build search filter
       let filter = {};
       if (search) {
+        const escaped = String(search).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
         filter = {
           $or: [
-            { title: { $regex: search, $options: 'i' } },
-            { description: { $regex: search, $options: 'i' } }
+            { title: { $regex: escaped, $options: 'i' } },
+            { description: { $regex: escaped, $options: 'i' } }
           ]
         };
       }
@@ -85,15 +84,13 @@ class CourseController {
       const sort = {};
       sort[sortBy] = sortOrder === 'asc' ? 1 : -1;
       
-      // Get total count for pagination
-      const totalCourses = await courseService.getCourseCount(filter);
-      
-      // Get paginated courses
-      const courses = await courseService.getCoursesWithPagination(filter, sort, skip, limit);
-      
-      // Get additional stats for dashboard
-      const totalChapters = await courseService.getTotalChapters(filter);
-      const totalQuestions = await courseService.getTotalQuestions(filter);
+      // Run all 4 independent DB queries in parallel
+      const [totalCourses, courses, totalChapters, totalQuestions] = await Promise.all([
+        courseService.getCourseCount(filter),
+        courseService.getCoursesWithPagination(filter, sort, skip, limit),
+        courseService.getTotalChapters(filter),
+        courseService.getTotalQuestions(filter)
+      ]);
       
       // console.log('Courses found:', courses.length);
       // console.log('Total courses:', totalCourses);

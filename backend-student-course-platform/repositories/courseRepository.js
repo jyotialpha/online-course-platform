@@ -75,7 +75,7 @@ class CourseRepository {
 
   async getById(courseId) {
     try {
-      const course = await Course.findById(courseId);
+      const course = await Course.findById(courseId).lean();
       if (!course) throw new Error('Course not found');
       return course;
     } catch (error) {
@@ -89,7 +89,7 @@ class CourseRepository {
     }
     
     try {
-      const course = await Course.findById(courseId);
+      const course = await Course.findById(courseId).lean();
       if (!course) {
         throw new Error('Course not found');
       }
@@ -115,7 +115,7 @@ class CourseRepository {
 
   async getAll() {
     try {
-      return await Course.find({});
+      return await Course.find({}).lean();
     } catch (error) {
       throw new Error(`Error retrieving courses: ${error.message}`);
     }
@@ -134,7 +134,8 @@ class CourseRepository {
       return await Course.find(filter)
         .sort(sort)
         .skip(skip)
-        .limit(limit);
+        .limit(limit)
+        .lean();
     } catch (error) {
       throw new Error(`Error retrieving paginated courses: ${error.message}`);
     }

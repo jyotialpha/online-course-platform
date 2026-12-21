@@ -200,8 +200,11 @@ function MockTest() {
       const serverImprovement = response?.data?.improvement || null;
       setRanking(serverRanking);
       setImprovement(serverImprovement);
+      // Invalidate cached certificate so next view reflects this new attempt
+      setCertificateModal({ isOpen: false, data: null, loading: false });
 
-      await progressService
+      // Update chapter progress in background so results modal displays immediately
+      progressService
         .updateChapterProgress(courseId, chapter._id, timeSpentSeconds / 60)
         .catch(() => {});
 
@@ -240,6 +243,10 @@ function MockTest() {
 
   const handleOpenCertificate = async () => {
     if (!chapter?._id) return;
+    if (certificateModal.data) {
+      setCertificateModal((prev) => ({ ...prev, isOpen: true }));
+      return;
+    }
     setCertificateModal((prev) => ({ ...prev, loading: true }));
     try {
       const res = await progressService.getCertificateData(courseId, chapter._id);

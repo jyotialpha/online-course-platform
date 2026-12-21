@@ -45,35 +45,60 @@ class StudentController {
         ];
       }
 
-      const totalStudents = await User.countDocuments(filter);
-
       const sortStage =
         sortBy === 'lastTestAt'
           ? { lastTestAt: sortOrder, createdAt: -1 }
           : { [sortBy]: sortOrder, createdAt: -1 };
 
-      // Sort across all students using each student's most recent test attempt date
-      const studentsAgg = await User.aggregate([
-        { $match: filter },
-        {
-          $addFields: {
-            lastTestAt: {
-              $ifNull: [{ $max: '$testResults.completedAt' }, null]
-            },
-            hasTestAttempt: {
-              $cond: [{ $gt: [{ $size: { $ifNull: ['$testResults', []] } }, 0] }, 1, 0]
+      // Run total count and paginated aggregation in parallel; exclude bulky testResults.answers
+      const [totalStudents, studentsAgg] = await Promise.all([
+        User.countDocuments(filter),
+        User.aggregate([
+          { $match: filter },
+          {
+            $addFields: {
+              lastTestAt: {
+                $ifNull: [{ $max: '$testResults.completedAt' }, null]
+              },
+              hasTestAttempt: {
+                $cond: [{ $gt: [{ $size: { $ifNull: ['$testResults', []] } }, 0] }, 1, 0]
+              },
+              totalAttempts: { $size: { $ifNull: ['$testResults', []] } },
+              averageScore: {
+                $cond: [
+                  { $gt: [{ $size: { $ifNull: ['$testResults', []] } }, 0] },
+                  { $round: [{ $avg: '$testResults.score' }, 0] },
+                  0
+                ]
+              },
+              bestScore: {
+                $ifNull: [{ $max: '$testResults.score' }, 0]
+              }
+            }
+          },
+          {
+            $sort:
+              sortBy === 'lastTestAt'
+                ? { hasTestAttempt: -1, lastTestAt: sortOrder, createdAt: -1 }
+                : sortStage
+          },
+          { $skip: skip },
+          { $limit: limit },
+          {
+            $project: {
+              profile: 1,
+              googleProfile: 1,
+              email: 1,
+              username: 1,
+              createdAt: 1,
+              enrolledCourses: 1,
+              lastTestAt: 1,
+              totalAttempts: 1,
+              averageScore: 1,
+              bestScore: 1
             }
           }
-        },
-        {
-          $sort:
-            sortBy === 'lastTestAt'
-              ? { hasTestAttempt: -1, lastTestAt: sortOrder, createdAt: -1 }
-              : sortStage
-        },
-        { $skip: skip },
-        { $limit: limit },
-        { $project: { password: 0 } }
+        ])
       ]);
 
       const studentsRaw = await User.populate(studentsAgg, {
@@ -81,34 +106,21 @@ class StudentController {
         select: 'title description price isDeleted status'
       });
 
-      const students = studentsRaw.map((student) => {
-        const tests = student.testResults || [];
-        const totalAttempts = tests.length;
-        const averageScore =
-          totalAttempts > 0
-            ? Math.round(tests.reduce((sum, t) => sum + (Number(t.score) || 0), 0) / totalAttempts)
-            : 0;
-        const bestScore =
-          totalAttempts > 0
-            ? Math.max(...tests.map((t) => Number(t.score) || 0))
-            : 0;
-
-        return {
-          _id: student._id,
-          profile: student.profile || {},
-          googleProfile: student.googleProfile || {},
-          email: student.email,
-          username: student.username,
-          createdAt: student.createdAt,
-          enrolledCourses: student.enrolledCourses || [],
-          testSummary: {
-            totalAttempts,
-            averageScore,
-            bestScore,
-            lastTestAt: student.lastTestAt || null
-          }
-        };
-      });
+      const students = studentsRaw.map((student) => ({
+        _id: student._id,
+        profile: student.profile || {},
+        googleProfile: student.googleProfile || {},
+        email: student.email,
+        username: student.username,
+        createdAt: student.createdAt,
+        enrolledCourses: student.enrolledCourses || [],
+        testSummary: {
+          totalAttempts: student.totalAttempts || 0,
+          averageScore: student.averageScore || 0,
+          bestScore: student.bestScore || 0,
+          lastTestAt: student.lastTestAt || null
+        }
+      }));
 
       const totalPages = Math.ceil(totalStudents / limit) || 1;
 
@@ -138,7 +150,6 @@ class StudentController {
       }
 
       const student = await User.findById(studentId)
-        .populate('enrolledCourses.courseId', 'title description price subjects isDeleted status')
         .select('-password')
         .lean();
 
@@ -165,8 +176,17 @@ class StudentController {
 
       const courseObjectIds = [...courseIdSet].map((id) => new mongoose.Types.ObjectId(id));
 
-      // Load course metadata & questions map for readable names and answer details
-      const courses = await Course.find({ _id: { $in: courseObjectIds } }).lean();
+      // Load course metadata and enrolled peer summaries in parallel (no duplicate Course.find, no peer answers!)
+      const [courses, peerStudents] = await Promise.all([
+        Course.find({ _id: { $in: courseObjectIds } }).lean(),
+        User.find({
+          role: 'student',
+          'enrolledCourses.courseId': { $in: courseObjectIds }
+        })
+          .select('_id enrolledCourses.courseId testResults.courseId testResults.chapterId testResults.score testResults.timeSpent testResults.completedAt')
+          .lean()
+      ]);
+
       const courseMap = new Map();
       const chapterMap = new Map(); // `${courseId}:${chapterId}` -> { subjectTitle, chapter }
 
@@ -184,14 +204,6 @@ class StudentController {
           }
         }
       }
-
-      // Fetch all enrolled peers across these courses once to compute accurate chapter ranks
-      const peerStudents = await User.find({
-        role: 'student',
-        'enrolledCourses.courseId': { $in: courseObjectIds }
-      })
-        .select('_id enrolledCourses.courseId testResults')
-        .lean();
 
       // Build rank cache for every (courseId, chapterId) attempted by this student
       const rankCache = new Map();
@@ -410,8 +422,8 @@ class StudentController {
 
       // Build clean enrolled courses summary with chapter counts & test attempt counts
       const enrolledCoursesDetailed = (student.enrolledCourses || []).map((enrollment) => {
-        const courseObj = enrollment.courseId;
-        const cId = courseObj?._id?.toString() || enrollment.courseId?.toString() || '';
+        const cId = enrollment.courseId?._id?.toString() || enrollment.courseId?.toString() || '';
+        const courseObj = courseMap.get(cId) || null;
         const courseAttempts = enrichedAttempts.filter((a) => a.courseId === cId);
         const totalChapters = (courseObj?.subjects || []).reduce(
           (sum, subj) => sum + (subj.chapters?.length || 0),
@@ -479,9 +491,21 @@ class StudentController {
         return res.status(400).json({ status: 'error', message: 'Invalid course ID' });
       }
 
-      const course = await Course.findById(courseId)
-        .select('title subjects isDeleted status')
-        .lean();
+      const courseObjectId = new mongoose.Types.ObjectId(courseId);
+      const [course, studentsRaw] = await Promise.all([
+        Course.findById(courseId)
+          .select('title subjects.title subjects.chapters._id subjects.chapters.title subjects.chapters.testDuration subjects.chapters.questions._id isDeleted status')
+          .lean(),
+        User.find({
+          role: 'student',
+          $or: [
+            { 'enrolledCourses.courseId': courseObjectId },
+            { 'testResults.courseId': courseObjectId }
+          ]
+        })
+          .select('profile googleProfile email username enrolledCourses testResults.courseId testResults.chapterId testResults.chapterTitle testResults.score testResults.timeSpent testResults.completedAt createdAt')
+          .lean()
+      ]);
 
       if (!course) {
         return res.status(404).json({ status: 'error', message: 'Course not found' });
@@ -508,17 +532,6 @@ class StudentController {
           }
         }
       }
-
-      const courseObjectId = new mongoose.Types.ObjectId(courseId);
-      const studentsRaw = await User.find({
-        role: 'student',
-        $or: [
-          { 'enrolledCourses.courseId': courseObjectId },
-          { 'testResults.courseId': courseObjectId }
-        ]
-      })
-        .select('profile googleProfile email username enrolledCourses testResults createdAt')
-        .lean();
 
       const rows = studentsRaw.map((student) => {
         const enrollment = (student.enrolledCourses || []).find(
@@ -653,25 +666,25 @@ class StudentController {
     try {
       const Payment = require('../models/Payment');
 
-      const totalRevenue = await Payment.aggregate([
-        { $match: { status: 'paid' } },
-        { $group: { _id: null, total: { $sum: '$amount' } } }
+      const [paidStats, failedTransactions, recentPayments] = await Promise.all([
+        Payment.aggregate([
+          { $match: { status: 'paid' } },
+          { $group: { _id: null, totalRevenue: { $sum: '$amount' }, totalTransactions: { $sum: 1 } } }
+        ]),
+        Payment.countDocuments({ status: 'failed' }),
+        Payment.find({ status: 'paid' })
+          .populate('userId', 'profile.name googleProfile.name googleProfile.email')
+          .populate('courseId', 'title price')
+          .sort({ paidAt: -1 })
+          .limit(10)
+          .lean()
       ]);
-
-      const totalTransactions = await Payment.countDocuments({ status: 'paid' });
-      const failedTransactions = await Payment.countDocuments({ status: 'failed' });
-
-      const recentPayments = await Payment.find({ status: 'paid' })
-        .populate('userId', 'profile.name googleProfile.name googleProfile.email')
-        .populate('courseId', 'title price')
-        .sort({ paidAt: -1 })
-        .limit(10);
 
       res.json({
         status: 'success',
         data: {
-          totalRevenue: totalRevenue[0]?.total || 0,
-          totalTransactions,
+          totalRevenue: paidStats[0]?.totalRevenue || 0,
+          totalTransactions: paidStats[0]?.totalTransactions || 0,
           failedTransactions,
           recentPayments
         }

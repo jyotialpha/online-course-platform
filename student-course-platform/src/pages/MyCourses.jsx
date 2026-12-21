@@ -64,20 +64,10 @@ function MyCourses() {
         setCourses(visible);
         setFilteredCourses(visible);
 
-        const progressResults = await Promise.all(
-          visible.map(async (course) => {
-            try {
-              const p = await progressService.getCourseProgress(course._id);
-              return { courseId: course._id, progress: p.data.progress };
-            } catch {
-              return { courseId: course._id, progress: { overallProgress: 0 } };
-            }
-          })
-        );
-
+        // Reuse embedded progress from my-courses response (eliminates N+1 requests)
         const map = {};
-        progressResults.forEach(({ courseId, progress }) => {
-          map[courseId] = progress;
+        visible.forEach((course) => {
+          map[course._id] = course.progress || { overallProgress: 0 };
         });
         setCourseProgress(map);
       }

@@ -40,4 +40,7 @@ const CourseSchema = new mongoose.Schema({
   }
 }, { timestamps: true });
 
+CourseSchema.index({ status: 1, isDeleted: 1, createdAt: -1 });
+CourseSchema.index({ status: 1, expiresAt: 1 });
+
 module.exports = mongoose.model('Course', CourseSchema);
