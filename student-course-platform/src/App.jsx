@@ -9,9 +9,9 @@ import Footer from './components/common/Footer';
 import ScrollToTop from './components/common/ScrollToTop';
 import ProtectedRoute from './components/common/ProtectedRoute';
 import Homepage from './pages/Homepage';
-import Login from './pages/Login';
 
 // Route-level code splitting for faster initial mobile load
+const Login = lazy(() => import('./pages/Login'));
 const StudentDashboard = lazy(() => import('./pages/StudentDashboard'));
 const StudentCourses = lazy(() => import('./pages/StudentCourses'));
 const MyCourses = lazy(() => import('./pages/MyCourses'));

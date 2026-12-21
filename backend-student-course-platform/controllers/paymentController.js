@@ -34,8 +34,16 @@ class PaymentController {
       const { courseId } = req.body;
       const userId = req.user.id;
 
-      // Get course details
-      const course = await Course.findById(courseId);
+      // Run Course and User lookups in parallel with lean slim projections
+      const [course, user] = await Promise.all([
+        Course.findById(courseId)
+          .select('title price isFree status isDeleted expiresAt')
+          .lean(),
+        User.findById(userId)
+          .select('email googleProfile.name googleProfile.email enrolledCourses.courseId')
+          .lean()
+      ]);
+
       if (!course || course.isDeleted || course.status === 'deleted') {
         return res.status(404).json({
           status: 'error',
@@ -66,15 +74,13 @@ class PaymentController {
         });
       }
 
-      // Check if user already enrolled
-      const user = await User.findById(userId);
       if (!user) {
         return res.status(404).json({
           status: 'error',
           message: 'User not found'
         });
       }
-      const existingEnrollment = user.enrolledCourses.find(
+      const existingEnrollment = (user.enrolledCourses || []).find(
         enrollment => enrollment.courseId.toString() === courseId
       );
 
@@ -276,17 +282,20 @@ class PaymentController {
   async getPaymentHistory(req, res, next) {
     try {
       const userId = req.user.id;
-      const page = parseInt(req.query.page) || 1;
-      const limit = parseInt(req.query.limit) || 10;
+      const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+      const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
       const skip = (page - 1) * limit;
 
-      const payments = await Payment.find({ userId })
-        .populate('courseId', 'title description price')
-        .sort({ createdAt: -1 })
-        .skip(skip)
-        .limit(limit);
-
-      const totalPayments = await Payment.countDocuments({ userId });
+      const [payments, totalPayments] = await Promise.all([
+        Payment.find({ userId })
+          .select('courseId razorpayOrderId razorpayPaymentId amount currency status paymentMethod createdAt paidAt invoice')
+          .populate('courseId', 'title description price')
+          .sort({ createdAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        Payment.countDocuments({ userId })
+      ]);
       const totalPages = Math.ceil(totalPayments / limit);
 
       res.json({
@@ -309,41 +318,42 @@ class PaymentController {
   async getMyInvoices(req, res, next) {
     try {
       const userId = req.user.id;
-      const page = parseInt(req.query.page) || 1;
-      const limit = parseInt(req.query.limit) || 10;
+      const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+      const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
       const skip = (page - 1) * limit;
-
-      const payments = await Payment.find({ 
-        userId, 
+      const invoiceFilter = {
+        userId,
         status: 'paid',
         invoice: { $exists: true }
-      })
-      .populate('courseId', 'title description price')
-      .populate('userId', 'googleProfile.name googleProfile.email email')
-      .sort({ paidAt: -1 })
-      .skip(skip)
-      .limit(limit);
+      };
+
+      const [payments, totalInvoices] = await Promise.all([
+        Payment.find(invoiceFilter)
+          .select('courseId userId razorpayPaymentId paidAt invoice')
+          .populate('courseId', 'title description price')
+          .populate('userId', 'googleProfile.name googleProfile.email email')
+          .sort({ paidAt: -1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        Payment.countDocuments(invoiceFilter)
+      ]);
 
       const invoices = payments.map(payment => ({
         _id: payment._id,
         invoiceNumber: payment.invoice.invoiceNumber,
-        courseTitle: payment.courseId.title,
-        courseDescription: payment.courseId.description,
+        courseTitle: payment.courseId?.title || 'Course',
+        courseDescription: payment.courseId?.description || '',
         registrationFee: payment.invoice.registrationFee,
         courseFee: payment.invoice.courseFee,
         totalAmount: payment.invoice.totalAmount,
         paymentId: payment.razorpayPaymentId,
         paymentDate: payment.paidAt,
         invoiceDate: payment.invoice.generatedAt,
-        studentName: payment.userId.googleProfile?.name || 'Student',
-        studentEmail: payment.userId.googleProfile?.email || payment.userId.email
+        studentName: payment.userId?.googleProfile?.name || 'Student',
+        studentEmail: payment.userId?.googleProfile?.email || payment.userId?.email || ''
       }));
 
-      const totalInvoices = await Payment.countDocuments({ 
-        userId, 
-        status: 'paid',
-        invoice: { $exists: true }
-      });
       const totalPages = Math.ceil(totalInvoices / limit);
 
       res.json({
@@ -365,8 +375,8 @@ class PaymentController {
 
   async getAllPayments(req, res, next) {
     try {
-      const page = parseInt(req.query.page) || 1;
-      const limit = parseInt(req.query.limit) || 10;
+      const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+      const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
       const status = req.query.status || 'all';
       const search = req.query.search || '';
       const fromDate = req.query.fromDate;
@@ -396,8 +406,9 @@ class PaymentController {
 
       if (search) {
         const safeSearch = escapeRegex(search);
-        // Search with aggregation pipeline
+        // Search with aggregation pipeline: filter status/date BEFORE $lookup
         const pipeline = [
+          ...(Object.keys(filter).length > 0 ? [{ $match: filter }] : []),
           {
             $lookup: {
               from: 'users',
@@ -431,7 +442,6 @@ class PaymentController {
           },
           {
             $match: {
-              ...filter,
               $or: [
                 { 'user.googleProfile.name': { $regex: safeSearch, $options: 'i' } },
                 { 'user.googleProfile.email': { $regex: safeSearch, $options: 'i' } },
@@ -470,15 +480,20 @@ class PaymentController {
         payments = result[0].payments;
         totalPayments = result[0].totalCount[0]?.count || 0;
       } else {
-        // Regular query without search
-        payments = await Payment.find(filter)
-          .populate('userId', 'googleProfile.name googleProfile.email email')
-          .populate('courseId', 'title price')
-          .sort({ createdAt: -1 })
-          .skip(skip)
-          .limit(limit);
-
-        totalPayments = await Payment.countDocuments(filter);
+        // Regular query without search: run in parallel with lean & slim projection
+        const [rows, count] = await Promise.all([
+          Payment.find(filter)
+            .select('userId courseId razorpayOrderId razorpayPaymentId amount status createdAt paidAt')
+            .populate('userId', 'googleProfile.name googleProfile.email email')
+            .populate('courseId', 'title price')
+            .sort({ createdAt: -1 })
+            .skip(skip)
+            .limit(limit)
+            .lean(),
+          Payment.countDocuments(filter)
+        ]);
+        payments = rows;
+        totalPayments = count;
       }
 
       const totalPages = Math.ceil(totalPayments / limit);
@@ -589,8 +604,8 @@ class PaymentController {
 
   async getPaymentAnalytics(req, res, next) {
     try {
-      const page = parseInt(req.query.page) || 1;
-      const limit = parseInt(req.query.limit) || 20;
+      const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+      const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 20));
       const period = req.query.period || 'month'; // day, week, month, year
       const skip = (page - 1) * limit;
 
@@ -611,19 +626,12 @@ class PaymentController {
           startDate = new Date(now.getFullYear(), now.getMonth(), 1);
       }
 
+      // Move $lookup inside courseWiseRevenue AFTER grouping/pagination with title-only projection
       const pipeline = [
         {
           $match: {
             status: 'paid',
             paidAt: { $gte: startDate }
-          }
-        },
-        {
-          $lookup: {
-            from: 'courses',
-            localField: 'courseId',
-            foreignField: '_id',
-            as: 'course'
           }
         },
         {
@@ -644,14 +652,30 @@ class PaymentController {
               {
                 $group: {
                   _id: '$courseId',
-                  courseTitle: { $first: { $arrayElemAt: ['$course.title', 0] } },
                   revenue: { $sum: '$amount' },
                   enrollments: { $sum: 1 }
                 }
               },
               { $sort: { revenue: -1 } },
               { $skip: skip },
-              { $limit: limit }
+              { $limit: limit },
+              {
+                $lookup: {
+                  from: 'courses',
+                  localField: '_id',
+                  foreignField: '_id',
+                  as: 'course',
+                  pipeline: [{ $project: { title: 1 } }]
+                }
+              },
+              {
+                $project: {
+                  _id: 1,
+                  courseTitle: { $ifNull: [{ $arrayElemAt: ['$course.title', 0] }, 'Deleted Course'] },
+                  revenue: 1,
+                  enrollments: 1
+                }
+              }
             ],
             dailyRevenue: [
               {

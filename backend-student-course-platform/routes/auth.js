@@ -30,9 +30,9 @@ const authorizeAdminRegistration = async (req, res, next) => {
       return authenticateToken(req, res, () => restrictTo('admin')(req, res, next));
     }
 
-    const adminCount = await User.countDocuments({ role: 'admin' });
+    const hasAdmin = await User.exists({ role: 'admin' });
     if (
-      adminCount === 0 &&
+      !hasAdmin &&
       process.env.ADMIN_SETUP_SECRET &&
       safeSecretEquals(req.body?.setupSecret, process.env.ADMIN_SETUP_SECRET)
     ) {
@@ -56,7 +56,7 @@ router.post('/admin/register', loginLimiter, authorizeAdminRegistration, async (
       return res.status(400).json({ message: 'Password must be at least 8 characters long' });
     }
     const normalizedUsername = username.trim();
-    const existingUser = await User.findOne({ username: normalizedUsername });
+    const existingUser = await User.findOne({ username: normalizedUsername }).select('_id').lean();
     if (existingUser) {
       return res.status(400).json({ message: 'Username already exists' });
     }
@@ -81,7 +81,9 @@ router.post('/admin/login', loginLimiter, async (req, res) => {
     if (typeof username !== 'string' || typeof password !== 'string' || !username.trim() || !password) {
       return res.status(400).json({ message: 'Username and password required' });
     }
-    const user = await User.findOne({ username: username.trim() }).select('+password');
+    const user = await User.findOne({ username: username.trim() })
+      .select('_id username role +password')
+      .lean();
     if (!user || user.role !== 'admin' || !user.password) {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
@@ -141,19 +143,21 @@ router.post('/google-signin', loginLimiter, async (req, res) => {
           photoUrl: info.picture || ''
         };
       } else {
-        const tokenInfoRes = await axios.get('https://oauth2.googleapis.com/tokeninfo', {
-          params: { access_token: accessToken },
-          timeout: 8000
-        });
+        // Verify tokeninfo and fetch userinfo in parallel (cuts Google login latency in half!)
+        const [tokenInfoRes, profileRes] = await Promise.all([
+          axios.get('https://oauth2.googleapis.com/tokeninfo', {
+            params: { access_token: accessToken },
+            timeout: 8000
+          }),
+          axios.get('https://www.googleapis.com/oauth2/v3/userinfo', {
+            headers: { Authorization: `Bearer ${accessToken}` },
+            timeout: 8000
+          })
+        ]);
         const info = tokenInfoRes.data;
         if ((info.aud !== expectedClientId && info.azp !== expectedClientId) || !info.sub) {
           return res.status(401).json({ message: 'Invalid Google access token' });
         }
-
-        const profileRes = await axios.get('https://www.googleapis.com/oauth2/v3/userinfo', {
-          headers: { Authorization: `Bearer ${accessToken}` },
-          timeout: 8000
-        });
         const profile = profileRes.data;
         if (profile.sub !== info.sub || profile.email_verified !== true || !profile.email) {
           return res.status(401).json({ message: 'Unable to verify Google profile' });
@@ -170,8 +174,9 @@ router.post('/google-signin', loginLimiter, async (req, res) => {
       return res.status(401).json({ message: 'Invalid or expired Google token' });
     }
 
-    // Find existing student by verified Google ID
-    let user = await User.findOne({ googleId: verifiedProfile.googleId });
+    // Find existing student by verified Google ID (slim projection — excludes courses/tests)
+    let user = await User.findOne({ googleId: verifiedProfile.googleId })
+      .select('_id role email username profile googleProfile');
 
     if (!user) {
       user = new User({

@@ -29,15 +29,18 @@ const PaymentAnalytics = () => {
   const [toDate, setToDate] = useState('');
   const [paginationLoading, setPaginationLoading] = useState(false);
 
-  if (!user.isAuthenticated || user.role !== 'admin') {
-    navigate('/login');
-    return null;
-  }
-
   useEffect(() => {
+    if (!user.isAuthenticated || user.role !== 'admin') {
+      navigate('/login');
+      return;
+    }
     fetchAnalytics();
     fetchPayments(1, 'all');
-  }, []);
+  }, [user.isAuthenticated, user.role]);
+
+  if (!user.isAuthenticated || user.role !== 'admin') {
+    return null;
+  }
 
   const fetchPayments = async (page = 1, status = statusFilter, limit = pageSize, search = searchQuery, from = fromDate, to = toDate) => {
     try {

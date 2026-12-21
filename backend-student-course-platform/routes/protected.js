@@ -3,6 +3,7 @@ const { authenticateToken, restrictTo } = require('../middleware/auth');
 const courseService = require('../services/courseService');
 const courseRepository = require('../repositories/courseRepository');
 const User = require('../models/User');
+const Course = require('../models/Course');
 const axios = require('axios');
 const {
   sanitizeCourseForPublic,
@@ -52,14 +53,20 @@ router.post('/protected/student/enroll/:courseId', authenticateToken, restrictTo
     const { courseId } = req.params;
     const userId = req.user.id;
     
-    // Find user by ID or email
-    const user = await User.findById(userId);
+    // Run user enrollment check and course metadata fetch in parallel
+    const [user, course] = await Promise.all([
+      User.findById(userId).select('enrolledCourses.courseId').lean(),
+      Course.findById(courseId)
+        .select('title isDeleted status expiresAt isFree price')
+        .lean()
+    ]);
+
     if (!user) {
       return res.status(404).json({ message: 'User not found' });
     }
     
     // Check if already enrolled
-    const alreadyEnrolled = user.enrolledCourses.some(enrollment => 
+    const alreadyEnrolled = (user.enrolledCourses || []).some(enrollment => 
       enrollment.courseId.toString() === courseId
     );
     
@@ -67,8 +74,6 @@ router.post('/protected/student/enroll/:courseId', authenticateToken, restrictTo
       return res.status(400).json({ message: 'Already enrolled in this course' });
     }
     
-    // Verify course exists and is active
-    const course = await courseService.getCourse(courseId);
     if (!course) {
       return res.status(404).json({ message: 'Course not found' });
     }
@@ -88,15 +93,21 @@ router.post('/protected/student/enroll/:courseId', authenticateToken, restrictTo
       });
     }
     
-    // Add enrollment for free courses
-    user.enrolledCourses.push({
-      courseId: courseId,
-      enrolledAt: new Date(),
-      status: 'enrolled',
-      amount: 0
-    });
-    
-    await user.save();
+    const enrolledAt = new Date();
+    // Atomic enrollment push (avoids loading/saving full User document)
+    await User.updateOne(
+      { _id: userId, 'enrolledCourses.courseId': { $ne: courseId } },
+      {
+        $push: {
+          enrolledCourses: {
+            courseId,
+            enrolledAt,
+            status: 'enrolled',
+            amount: 0
+          }
+        }
+      }
+    );
     
     res.json({
       status: 'success',
@@ -104,7 +115,7 @@ router.post('/protected/student/enroll/:courseId', authenticateToken, restrictTo
       data: {
         courseId,
         courseName: course.title,
-        enrolledAt: new Date()
+        enrolledAt
       }
     });
   } catch (error) {

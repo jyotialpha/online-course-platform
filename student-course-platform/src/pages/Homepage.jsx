@@ -385,11 +385,13 @@ function Homepage() {
       );
 
       setCourses((prev) => {
-        if (replace) return incoming;
-        const existingIds = new Set(prev.map((c) => c._id));
-        return [...prev, ...incoming.filter((c) => !existingIds.has(c._id))];
+        const nextList = replace
+          ? incoming
+          : [...prev, ...incoming.filter((c) => !new Set(prev.map((p) => p._id)).has(c._id))];
+        const serverTotal = typeof data?.totalCourses === 'number' ? data.totalCourses : null;
+        setHasMore(serverTotal !== null ? nextList.length < serverTotal : incoming.length === PAGE_SIZE);
+        return nextList;
       });
-      setHasMore(incoming.length === PAGE_SIZE);
       setPage(targetPage);
     } catch (err) {
       console.error('Error fetching courses:', err);
