@@ -48,6 +48,12 @@ router.get('/courses/:courseId',
   courseController.getCourse
 );
 
+router.get('/courses/:courseId/students', 
+  authenticateToken, 
+  restrictTo('admin'), 
+  studentController.getCourseStudents
+);
+
 router.put('/courses/:courseId', 
   authenticateToken, 
   restrictTo('admin'), 

@@ -472,6 +472,183 @@ class StudentController {
     }
   }
 
+  async getCourseStudents(req, res, next) {
+    try {
+      const { courseId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(courseId)) {
+        return res.status(400).json({ status: 'error', message: 'Invalid course ID' });
+      }
+
+      const course = await Course.findById(courseId)
+        .select('title subjects isDeleted status')
+        .lean();
+
+      if (!course) {
+        return res.status(404).json({ status: 'error', message: 'Course not found' });
+      }
+
+      const selectedChapterId = req.query.chapterId ? String(req.query.chapterId).trim() : '';
+      const search = req.query.search ? String(req.query.search).trim().toLowerCase() : '';
+
+      // Build ordered list of tests (chapters) inside this course
+      const chapters = [];
+      const chapterTitleMap = new Map();
+      for (const subject of course.subjects || []) {
+        for (const chapter of subject.chapters || []) {
+          const chId = chapter._id ? chapter._id.toString() : '';
+          if (chId) {
+            chapterTitleMap.set(chId, chapter.title || 'Untitled Test');
+            chapters.push({
+              chapterId: chId,
+              title: chapter.title || 'Untitled Test',
+              subjectTitle: subject.title || '',
+              questionCount: chapter.questions?.length || 0,
+              testDuration: Number(chapter.testDuration) > 0 ? Number(chapter.testDuration) : 30
+            });
+          }
+        }
+      }
+
+      const courseObjectId = new mongoose.Types.ObjectId(courseId);
+      const studentsRaw = await User.find({
+        role: 'student',
+        $or: [
+          { 'enrolledCourses.courseId': courseObjectId },
+          { 'testResults.courseId': courseObjectId }
+        ]
+      })
+        .select('profile googleProfile email username enrolledCourses testResults createdAt')
+        .lean();
+
+      const rows = studentsRaw.map((student) => {
+        const enrollment = (student.enrolledCourses || []).find(
+          (e) => e.courseId && e.courseId.toString() === courseId
+        );
+
+        let attempts = (student.testResults || []).filter(
+          (t) => t.courseId && t.courseId.toString() === courseId
+        );
+
+        if (selectedChapterId) {
+          attempts = attempts.filter(
+            (t) => t.chapterId && t.chapterId.toString() === selectedChapterId
+          );
+        }
+
+        const attemptsCount = attempts.length;
+        const bestAttempt = getBestAttempt(attempts);
+        const sortedByRecent = [...attempts].sort(
+          (a, b) => new Date(b.completedAt) - new Date(a.completedAt)
+        );
+        const latestAttempt = sortedByRecent[0] || null;
+        const averageScore =
+          attemptsCount > 0
+            ? Math.round(
+                attempts.reduce((sum, a) => sum + (Number(a.score) || 0), 0) / attemptsCount
+              )
+            : 0;
+
+        const uniqueTests = new Set(
+          attempts
+            .filter((a) => a.chapterId)
+            .map((a) => a.chapterId.toString())
+        );
+
+        const displayName =
+          student.profile?.name ||
+          student.googleProfile?.name ||
+          student.username ||
+          student.email ||
+          'Student';
+        const displayEmail =
+          student.googleProfile?.email || student.email || '';
+
+        return {
+          studentId: student._id.toString(),
+          name: displayName,
+          email: displayEmail,
+          studentClass: student.profile?.studentClass || '',
+          picture: student.googleProfile?.picture || '',
+          enrolled: Boolean(enrollment),
+          enrolledAt: enrollment?.enrolledAt || null,
+          progress: Math.min(100, enrollment?.progress?.overallProgress || 0),
+          attemptsCount,
+          testsAttempted: uniqueTests.size,
+          bestScore: bestAttempt ? Number(bestAttempt.score) || 0 : null,
+          bestTimeSpent: bestAttempt ? Number(bestAttempt.timeSpent) || 0 : 0,
+          bestCompletedAt: bestAttempt ? bestAttempt.completedAt : null,
+          latestScore: latestAttempt ? Number(latestAttempt.score) || 0 : null,
+          latestChapterTitle: latestAttempt
+            ? chapterTitleMap.get(latestAttempt.chapterId?.toString()) ||
+              latestAttempt.chapterTitle ||
+              'Previous Test'
+            : '',
+          averageScore: attemptsCount > 0 ? averageScore : null,
+          lastTestAt: latestAttempt ? latestAttempt.completedAt : null,
+          rank: null
+        };
+      });
+
+      // Compute rank when filtered to a specific test (chapter)
+      if (selectedChapterId) {
+        const rankedParticipants = rows
+          .filter((r) => r.attemptsCount > 0)
+          .sort((a, b) => {
+            if (b.bestScore !== a.bestScore) return b.bestScore - a.bestScore;
+            if (a.bestTimeSpent !== b.bestTimeSpent) return a.bestTimeSpent - b.bestTimeSpent;
+            return new Date(a.bestCompletedAt) - new Date(b.bestCompletedAt);
+          });
+        rankedParticipants.forEach((p, idx) => {
+          p.rank = idx + 1;
+        });
+      }
+
+      // Apply search filter
+      const filteredRows = search
+        ? rows.filter(
+            (r) =>
+              r.name.toLowerCase().includes(search) ||
+              r.email.toLowerCase().includes(search) ||
+              r.studentClass.toLowerCase().includes(search)
+          )
+        : rows;
+
+      // Sort: students who attempted most recently first, then non-attempters by enrollment date
+      filteredRows.sort((a, b) => {
+        const aHas = a.attemptsCount > 0 ? 1 : 0;
+        const bHas = b.attemptsCount > 0 ? 1 : 0;
+        if (bHas !== aHas) return bHas - aHas;
+        if (a.lastTestAt && b.lastTestAt) {
+          return new Date(b.lastTestAt) - new Date(a.lastTestAt);
+        }
+        return new Date(b.enrolledAt || 0) - new Date(a.enrolledAt || 0);
+      });
+
+      const attemptedCount = rows.filter((r) => r.attemptsCount > 0).length;
+      const enrolledCount = rows.filter((r) => r.enrolled).length;
+
+      res.json({
+        status: 'success',
+        data: {
+          course: {
+            _id: course._id,
+            title: course.title
+          },
+          chapters,
+          selectedChapterId: selectedChapterId || null,
+          summary: {
+            totalStudents: rows.length,
+            enrolledCount,
+            attemptedCount
+          },
+          students: filteredRows
+        }
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   async getPaymentAnalytics(req, res, next) {
     try {
       const Payment = require('../models/Payment');

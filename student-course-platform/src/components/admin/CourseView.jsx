@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useState, useEffect, useCallback } from 'react';
+import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { API_BASE_URL } from '../../config/api';
 import { 
   BookOpen, 
@@ -13,21 +13,115 @@ import {
   XCircle,
   ChevronDown,
   ChevronUp,
+  ChevronRight,
+  Search,
+  Trophy,
+  Clock,
   Image as ImageIcon
 } from 'lucide-react';
+
+const formatAttemptDate = (dateValue) => {
+  if (!dateValue) return '—';
+  const d = new Date(dateValue);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+};
 
 function CourseView() {
   const { courseId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [course, setCourse] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [expandedSubjects, setExpandedSubjects] = useState({});
   const [expandedChapters, setExpandedChapters] = useState({});
 
+  // Course students & test attempts state
+  const [studentList, setStudentList] = useState([]);
+  const [chaptersList, setChaptersList] = useState([]);
+  const [studentSummary, setStudentSummary] = useState({
+    totalStudents: 0,
+    enrolledCount: 0,
+    attemptedCount: 0,
+  });
+  const [selectedChapterId, setSelectedChapterId] = useState('');
+  const [studentSearch, setStudentSearch] = useState('');
+  const [onlyAttempted, setOnlyAttempted] = useState(false);
+  const [studentsLoading, setStudentsLoading] = useState(true);
+  const [studentsError, setStudentsError] = useState('');
+
   useEffect(() => {
     fetchCourse();
   }, [courseId]);
+
+  const fetchCourseStudents = useCallback(
+    async (chapterId = selectedChapterId, search = studentSearch) => {
+      setStudentsLoading(true);
+      setStudentsError('');
+      try {
+        const token = localStorage.getItem('token');
+        const params = new URLSearchParams();
+        if (chapterId) params.set('chapterId', chapterId);
+        if (search.trim()) params.set('search', search.trim());
+
+        const qs = params.toString();
+        const url = `${API_BASE_URL}/api/admin/courses/${courseId}/students${qs ? `?${qs}` : ''}`;
+        const response = await fetch(url, {
+          headers: { Authorization: `Bearer ${token}` },
+          credentials: 'include',
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          setStudentList(data.data?.students || []);
+          setChaptersList(data.data?.chapters || []);
+          setStudentSummary(
+            data.data?.summary || {
+              totalStudents: 0,
+              enrolledCount: 0,
+              attemptedCount: 0,
+            }
+          );
+        } else {
+          const errData = await response.json().catch(() => ({}));
+          setStudentsError(errData.message || 'Failed to load students for this course.');
+        }
+      } catch (err) {
+        console.error('Error fetching course students:', err);
+        setStudentsError('Network error while loading students.');
+      } finally {
+        setStudentsLoading(false);
+      }
+    },
+    [courseId, selectedChapterId, studentSearch]
+  );
+
+  useEffect(() => {
+    fetchCourseStudents(selectedChapterId, studentSearch);
+  }, [courseId, selectedChapterId, studentSearch]);
+
+  useEffect(() => {
+    if (!loading && location.hash === '#students') {
+      const el = document.getElementById('students');
+      if (el) {
+        setTimeout(() => el.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+      }
+    }
+  }, [loading, location.hash]);
+
+  const handleFilterChapterStudents = (chapterId) => {
+    setSelectedChapterId(chapterId || '');
+    setOnlyAttempted(Boolean(chapterId));
+    const el = document.getElementById('students');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   const fetchCourse = async () => {
     try {
@@ -263,6 +357,20 @@ function CourseView() {
                                     </div>
                                   </div>
                                   <div className="flex items-center space-x-2">
+                                    {chapter._id && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleFilterChapterStudents(chapter._id);
+                                        }}
+                                        className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full bg-purple-50 hover:bg-purple-100 text-purple-700 font-medium transition"
+                                        title="View students who took this test"
+                                      >
+                                        <Users className="h-3 w-3" />
+                                        Students
+                                      </button>
+                                    )}
                                     <span className="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 font-medium">
                                       {Number(chapter.testDuration) > 0
                                         ? `${chapter.testDuration} min total`
@@ -397,6 +505,281 @@ function CourseView() {
               <p className="text-gray-500">No subjects added to this course yet.</p>
             </div>
           )}
+        </div>
+
+        {/* Course Students & Test Attempts */}
+        <div
+          id="students"
+          className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 mt-8 scroll-mt-6"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-5">
+            <div>
+              <div className="flex items-center gap-2">
+                <Users className="h-5 w-5 text-blue-600" />
+                <h2 className="text-xl font-semibold text-gray-900">
+                  Students &amp; Test Attempts
+                </h2>
+              </div>
+              <p className="text-sm text-gray-500 mt-1">
+                {selectedChapterId
+                  ? 'Showing students for the selected mock test (most recent attempt first). Click any student to view full details.'
+                  : 'All enrolled students and test attempts for this course. Click any student to view full details.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-xs font-semibold">
+                {studentSummary.enrolledCount} Enrolled
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold">
+                {studentSummary.attemptedCount} Attempted
+              </span>
+            </div>
+          </div>
+
+          {/* Filter Toolbar */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3 mb-5">
+            <div className="md:col-span-5">
+              <label className="sr-only" htmlFor="course-test-filter">
+                Filter by test
+              </label>
+              <select
+                id="course-test-filter"
+                value={selectedChapterId}
+                onChange={(e) => setSelectedChapterId(e.target.value)}
+                className="w-full px-3 py-2.5 border border-gray-300 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="">All Tests in This Course</option>
+                {chaptersList.map((ch) => (
+                  <option key={ch.chapterId} value={ch.chapterId}>
+                    {ch.subjectTitle ? `${ch.subjectTitle} — ` : ''}
+                    {ch.title} ({ch.questionCount} Qs)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="md:col-span-4 relative">
+              <Search className="h-4 w-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={studentSearch}
+                onChange={(e) => setStudentSearch(e.target.value)}
+                placeholder="Search student name, class, email..."
+                className="w-full pl-9 pr-3 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+
+            <div className="md:col-span-3 flex items-center">
+              <label className="inline-flex items-center gap-2 text-sm text-gray-700 cursor-pointer select-none px-3 py-2.5 rounded-lg border border-gray-200 bg-gray-50 w-full justify-center hover:bg-gray-100 transition">
+                <input
+                  type="checkbox"
+                  checked={onlyAttempted}
+                  onChange={(e) => setOnlyAttempted(e.target.checked)}
+                  className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                />
+                <span>Attempted only</span>
+              </label>
+            </div>
+          </div>
+
+          {studentsError && (
+            <div className="mb-4 px-4 py-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
+              {studentsError}
+            </div>
+          )}
+
+          {(() => {
+            const visibleStudents = onlyAttempted
+              ? studentList.filter((s) => s.attemptsCount > 0)
+              : studentList;
+
+            if (studentsLoading) {
+              return (
+                <div className="py-12 text-center">
+                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto mb-3" />
+                  <p className="text-sm text-gray-500">Loading students...</p>
+                </div>
+              );
+            }
+
+            if (visibleStudents.length === 0) {
+              return (
+                <div className="py-12 text-center border border-dashed border-gray-200 rounded-xl bg-gray-50">
+                  <Users className="h-10 w-10 text-gray-300 mx-auto mb-2" />
+                  <p className="text-sm font-medium text-gray-700">
+                    {onlyAttempted
+                      ? 'No student has attempted this test yet.'
+                      : 'No students found for this course.'}
+                  </p>
+                  {onlyAttempted && studentList.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setOnlyAttempted(false)}
+                      className="mt-2 text-xs font-semibold text-blue-600 hover:text-blue-700 underline"
+                    >
+                      Show all enrolled students
+                    </button>
+                  )}
+                </div>
+              );
+            }
+
+            return (
+              <div className="overflow-x-auto border border-gray-200 rounded-xl">
+                <table className="min-w-full divide-y divide-gray-200">
+                  <thead className="bg-gray-50">
+                    <tr>
+                      {selectedChapterId && (
+                        <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                          Rank
+                        </th>
+                      )}
+                      <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                        Student
+                      </th>
+                      <th className="px-4 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                        Attempts
+                      </th>
+                      <th className="px-4 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                        Best Score
+                      </th>
+                      <th className="px-4 py-3 text-center text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                        Latest Score
+                      </th>
+                      <th className="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                        Last Attempt
+                      </th>
+                      <th className="px-4 py-3 text-right text-xs font-semibold text-gray-600 uppercase tracking-wider">
+                        Details
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody className="bg-white divide-y divide-gray-100">
+                    {visibleStudents.map((student) => (
+                      <tr
+                        key={student.studentId}
+                        onClick={() => navigate(`/admin/student/${student.studentId}`)}
+                        className="hover:bg-blue-50/70 cursor-pointer transition-colors"
+                      >
+                        {selectedChapterId && (
+                          <td className="px-4 py-3.5 whitespace-nowrap">
+                            {student.rank ? (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                                  student.rank === 1
+                                    ? 'bg-amber-100 text-amber-800'
+                                    : student.rank <= 3
+                                    ? 'bg-blue-100 text-blue-800'
+                                    : 'bg-gray-100 text-gray-700'
+                                }`}
+                              >
+                                {student.rank === 1 && <Trophy className="h-3 w-3" />}
+                                #{student.rank}
+                              </span>
+                            ) : (
+                              <span className="text-xs text-gray-400">—</span>
+                            )}
+                          </td>
+                        )}
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          <div className="flex items-center gap-3">
+                            {student.picture ? (
+                              <img
+                                src={student.picture}
+                                alt={student.name}
+                                className="h-9 w-9 rounded-full object-cover border border-gray-200 flex-shrink-0"
+                              />
+                            ) : (
+                              <div className="h-9 w-9 rounded-full bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center flex-shrink-0">
+                                {(student.name || 'S').charAt(0).toUpperCase()}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-gray-900 truncate">
+                                {student.name}
+                              </p>
+                              <div className="flex items-center gap-2 text-xs text-gray-500">
+                                <span className="truncate max-w-[190px]">{student.email}</span>
+                                {student.studentClass && (
+                                  <span className="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600 font-medium">
+                                    {student.studentClass}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap text-center">
+                          {student.attemptsCount > 0 ? (
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700">
+                              {student.attemptsCount}
+                              {!selectedChapterId && student.testsAttempted > 0
+                                ? ` (${student.testsAttempted} ${
+                                    student.testsAttempted === 1 ? 'test' : 'tests'
+                                  })`
+                                : ''}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-gray-400">Not attempted</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap text-center">
+                          {student.bestScore !== null ? (
+                            <span
+                              className={`text-sm font-bold tabular-nums ${
+                                student.bestScore >= 75
+                                  ? 'text-emerald-600'
+                                  : student.bestScore >= 40
+                                  ? 'text-amber-600'
+                                  : 'text-red-600'
+                              }`}
+                            >
+                              {student.bestScore}%
+                            </span>
+                          ) : (
+                            <span className="text-xs text-gray-400">—</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap text-center">
+                          {student.latestScore !== null ? (
+                            <div>
+                              <span className="text-sm font-semibold text-gray-800 tabular-nums">
+                                {student.latestScore}%
+                              </span>
+                              {!selectedChapterId && student.latestChapterTitle && (
+                                <p className="text-[11px] text-gray-500 max-w-[140px] truncate mx-auto">
+                                  {student.latestChapterTitle}
+                                </p>
+                              )}
+                            </div>
+                          ) : (
+                            <span className="text-xs text-gray-400">—</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap">
+                          {student.lastTestAt ? (
+                            <span className="inline-flex items-center gap-1.5 text-xs text-gray-600">
+                              <Clock className="h-3.5 w-3.5 text-gray-400" />
+                              {formatAttemptDate(student.lastTestAt)}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-gray-400">—</span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3.5 whitespace-nowrap text-right">
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600">
+                            View
+                            <ChevronRight className="h-4 w-4" />
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })()}
         </div>
 
         {/* Action Buttons */}

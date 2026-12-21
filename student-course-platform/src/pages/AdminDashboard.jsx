@@ -509,6 +509,13 @@ const AdminDashboardContent = () => {
                       <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                         <div className="flex items-center justify-end space-x-2">
                           <button
+                            onClick={() => navigate(`/admin/view-course/${course._id}#students`)}
+                            className="text-purple-600 hover:text-purple-900 p-1"
+                            title="View Course Students & Test Attempts"
+                          >
+                            <Users className="h-4 w-4" />
+                          </button>
+                          <button
                             onClick={() => handleViewCourse(course._id)}
                             className="text-blue-600 hover:text-blue-900 p-1"
                             title="View Course"
