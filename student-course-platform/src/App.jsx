@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { useAuth } from './context/AuthContext';
@@ -6,32 +7,40 @@ import Navbar from './components/common/Navbar';
 import Sidebar from './components/common/Sidebar';
 import Footer from './components/common/Footer';
 import ScrollToTop from './components/common/ScrollToTop';
-import Homepage from './pages/Homepage';
-import StudentDashboard from './pages/StudentDashboard';
-import StudentCourses from './pages/StudentCourses';
-import MyCourses from './pages/MyCourses';
-import MyInvoices from './pages/MyInvoices';
-import StudentProfile from './pages/StudentProfile';
-import CourseLearning from './pages/CourseLearning';
-import MockTest from './pages/MockTest';
-import PerformanceAnalytics from './components/student/PerformanceAnalytics';
-import AdminDashboard from './pages/AdminDashboard';
-import CourseForm from './components/admin/CourseForm';
-import CourseEditForm from './components/admin/CourseEditForm';
-import CourseView from './components/admin/CourseView';
-import PDFUploadForm from './components/admin/PDFUploadForm';
-import MockTestForm from './components/admin/MockTestForm';
-import StudentDetails from './pages/admin/StudentDetails';
-import StudentDetailView from './pages/admin/StudentDetailView';
-import PaymentAnalytics from './pages/admin/PaymentAnalytics';
-import Login from './pages/Login';
 import ProtectedRoute from './components/common/ProtectedRoute';
-import CancellationRefund from './pages/CancellationRefund';
-import TermsConditions from './pages/TermsConditions';
-import Shipping from './pages/Shipping';
-import Privacy from './pages/Privacy';
-import ContactUs from './pages/ContactUs';
-import About from './pages/About';
+import Homepage from './pages/Homepage';
+import Login from './pages/Login';
+
+// Route-level code splitting for faster initial mobile load
+const StudentDashboard = lazy(() => import('./pages/StudentDashboard'));
+const StudentCourses = lazy(() => import('./pages/StudentCourses'));
+const MyCourses = lazy(() => import('./pages/MyCourses'));
+const MyInvoices = lazy(() => import('./pages/MyInvoices'));
+const StudentProfile = lazy(() => import('./pages/StudentProfile'));
+const CourseLearning = lazy(() => import('./pages/CourseLearning'));
+const MockTest = lazy(() => import('./pages/MockTest'));
+const PerformanceAnalytics = lazy(() => import('./components/student/PerformanceAnalytics'));
+const AdminDashboard = lazy(() => import('./pages/AdminDashboard'));
+const CourseForm = lazy(() => import('./components/admin/CourseForm'));
+const CourseEditForm = lazy(() => import('./components/admin/CourseEditForm'));
+const CourseView = lazy(() => import('./components/admin/CourseView'));
+const PDFUploadForm = lazy(() => import('./components/admin/PDFUploadForm'));
+const MockTestForm = lazy(() => import('./components/admin/MockTestForm'));
+const StudentDetails = lazy(() => import('./pages/admin/StudentDetails'));
+const StudentDetailView = lazy(() => import('./pages/admin/StudentDetailView'));
+const PaymentAnalytics = lazy(() => import('./pages/admin/PaymentAnalytics'));
+const CancellationRefund = lazy(() => import('./pages/CancellationRefund'));
+const TermsConditions = lazy(() => import('./pages/TermsConditions'));
+const Shipping = lazy(() => import('./pages/Shipping'));
+const Privacy = lazy(() => import('./pages/Privacy'));
+const ContactUs = lazy(() => import('./pages/ContactUs'));
+const About = lazy(() => import('./pages/About'));
+
+const RouteLoader = () => (
+  <div className="min-h-[60vh] flex items-center justify-center">
+    <div className="w-9 h-9 border-4 border-blue-200 border-t-blue-600 rounded-full animate-spin" />
+  </div>
+);
 
 function AppContent() {
   const { user } = useAuth();
@@ -54,7 +63,8 @@ function AppContent() {
       <div className={`flex flex-col min-h-screen overflow-x-hidden transition-all duration-300 ${showSidebar ? 'lg:ml-64 pt-14 lg:pt-0' : ''}`}>
         {!showSidebar && <Navbar />}
         <main className="flex-grow">
-          <Routes>
+          <Suspense fallback={<RouteLoader />}>
+            <Routes>
             <Route path="/" element={<Homepage />} />
             <Route 
               path="/student/dashboard" 
@@ -207,7 +217,8 @@ function AppContent() {
             <Route path="/shipping" element={<Shipping />} />
             <Route path="/privacy" element={<Privacy />} />
             <Route path="/contact-us" element={<ContactUs />} />
-          </Routes>
+            </Routes>
+          </Suspense>
         </main>
         <Footer />
       </div>

@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config/api';
+import { cachedFetch, invalidateCache } from '../utils/apiCache';
 
 class ProgressService {
   async updateChapterProgress(courseId, chapterId, timeSpent = 0) {
@@ -23,7 +24,10 @@ class ProgressService {
         throw new Error(`Failed to update chapter progress: ${response.status}`);
       }
 
-      return await response.json();
+      const result = await response.json();
+      invalidateCache(`progress:${courseId}`);
+      invalidateCache('analytics:');
+      return result;
     } catch (error) {
       console.error('Error updating chapter progress:', error);
       throw error;
@@ -46,7 +50,10 @@ class ProgressService {
         throw new Error('Failed to save test result');
       }
 
-      return await response.json();
+      const result = await response.json();
+      invalidateCache(`progress:${testData.courseId}`);
+      invalidateCache('analytics:');
+      return result;
     } catch (error) {
       console.error('Error saving test result:', error);
       throw error;
@@ -56,17 +63,23 @@ class ProgressService {
   async getCourseProgress(courseId) {
     try {
       const token = localStorage.getItem('token');
-      const response = await fetch(`${API_BASE_URL}/api/student/progress/${courseId}`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
+      return await cachedFetch(
+        `progress:${courseId}`,
+        async () => {
+          const response = await fetch(`${API_BASE_URL}/api/student/progress/${courseId}`, {
+            headers: {
+              'Authorization': `Bearer ${token}`
+            }
+          });
 
-      if (!response.ok) {
-        throw new Error('Failed to fetch course progress');
-      }
+          if (!response.ok) {
+            throw new Error('Failed to fetch course progress');
+          }
 
-      return await response.json();
+          return await response.json();
+        },
+        30000
+      );
     } catch (error) {
       console.error('Error fetching course progress:', error);
       throw error;
@@ -76,17 +89,23 @@ class ProgressService {
   async getAnalytics(timeRange = 'all') {
     try {
       const token = localStorage.getItem('token');
-      const response = await fetch(`${API_BASE_URL}/api/student/analytics?timeRange=${timeRange}`, {
-        headers: {
-          'Authorization': `Bearer ${token}`
-        }
-      });
+      return await cachedFetch(
+        `analytics:${timeRange}`,
+        async () => {
+          const response = await fetch(`${API_BASE_URL}/api/student/analytics?timeRange=${timeRange}`, {
+            headers: {
+              'Authorization': `Bearer ${token}`
+            }
+          });
 
-      if (!response.ok) {
-        throw new Error('Failed to fetch analytics');
-      }
+          if (!response.ok) {
+            throw new Error('Failed to fetch analytics');
+          }
 
-      return await response.json();
+          return await response.json();
+        },
+        45000
+      );
     } catch (error) {
       console.error('Error fetching analytics:', error);
       throw error;
@@ -107,7 +126,10 @@ class ProgressService {
         throw new Error('Failed to reset progress');
       }
 
-      return await response.json();
+      const result = await response.json();
+      invalidateCache(`progress:${courseId}`);
+      invalidateCache('analytics:');
+      return result;
     } catch (error) {
       console.error('Error resetting progress:', error);
       throw error;
@@ -152,14 +174,20 @@ class ProgressService {
   async getProfile() {
     try {
       const token = localStorage.getItem('token');
-      const response = await fetch(`${API_BASE_URL}/api/student/profile`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(data.message || 'Failed to fetch profile');
-      }
-      return data;
+      return await cachedFetch(
+        'profile:me',
+        async () => {
+          const response = await fetch(`${API_BASE_URL}/api/student/profile`, {
+            headers: { Authorization: `Bearer ${token}` }
+          });
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            throw new Error(data.message || 'Failed to fetch profile');
+          }
+          return data;
+        },
+        60000
+      );
     } catch (error) {
       console.error('Error fetching profile:', error);
       throw error;
@@ -181,6 +209,7 @@ class ProgressService {
       if (!response.ok) {
         throw new Error(data.message || 'Failed to update profile');
       }
+      invalidateCache('profile:me');
       return data;
     } catch (error) {
       console.error('Error updating profile:', error);
