@@ -33,7 +33,7 @@ function CourseLearning() {
   const [error, setError] = useState('');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showMobileChapters, setShowMobileChapters] = useState(false);
-  const [mobileTab, setMobileTab] = useState('notes'); // notes | quiz
+  const [mobileTab, setMobileTab] = useState('quiz'); // quiz | notes
   const [progress, setProgress] = useState(null);
   const [expandedSubjects, setExpandedSubjects] = useState({ 0: true });
 
@@ -104,7 +104,7 @@ function CourseLearning() {
     setCurrentChapter(chapterIndex);
     setExpandedSubjects((prev) => ({ ...prev, [subjectIndex]: true }));
     setShowMobileChapters(false);
-    setMobileTab('notes');
+    setMobileTab('quiz');
 
     const chapter = course?.subjects?.[subjectIndex]?.chapters?.[chapterIndex];
     if (chapter?._id) {
@@ -499,21 +499,9 @@ function CourseLearning() {
                   </div>
                 )}
 
-                {/* Mobile Notes / Quiz Tab Switcher (easy one-tap switching!) */}
+                {/* Mobile Quiz / Notes Tab Switcher (easy one-tap switching!) */}
                 {!isFullscreen && (
                   <div className="lg:hidden grid grid-cols-2 p-1 rounded-xl bg-slate-200/80">
-                    <button
-                      type="button"
-                      onClick={() => setMobileTab('notes')}
-                      className={`min-h-[44px] rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition ${
-                        mobileTab === 'notes'
-                          ? 'bg-white text-indigo-700 shadow-sm'
-                          : 'text-slate-600'
-                      }`}
-                    >
-                      <FileText className="w-4 h-4" />
-                      Study Notes
-                    </button>
                     <button
                       type="button"
                       onClick={() => setMobileTab('quiz')}
@@ -526,6 +514,59 @@ function CourseLearning() {
                       <HelpCircle className="w-4 h-4" />
                       Mock Test {questionCount > 0 ? `(${questionCount})` : ''}
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setMobileTab('notes')}
+                      className={`min-h-[44px] rounded-lg text-sm font-semibold flex items-center justify-center gap-2 transition ${
+                        mobileTab === 'notes'
+                          ? 'bg-white text-indigo-700 shadow-sm'
+                          : 'text-slate-600'
+                      }`}
+                    >
+                      <FileText className="w-4 h-4" />
+                      Study Notes
+                    </button>
+                  </div>
+                )}
+
+                {/* Chapter Mock Test Card */}
+                {!isFullscreen && (
+                  <div
+                    className={`${
+                      mobileTab === 'quiz' ? 'block' : 'hidden lg:block'
+                    } bg-gradient-to-br from-indigo-600 to-violet-600 rounded-2xl p-5 sm:p-6 text-white shadow-md shadow-indigo-600/15`}
+                  >
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div>
+                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 text-xs font-semibold mb-2.5">
+                          <HelpCircle className="w-3.5 h-3.5" />
+                          Chapter Practice Quiz
+                        </div>
+                        <h3 className="font-display text-lg sm:text-xl font-extrabold">
+                          {questionCount > 0
+                            ? `Ready to test your knowledge?`
+                            : 'No questions added yet'}
+                        </h3>
+                        <p className="text-sm text-indigo-100 mt-1">
+                          {questionCount > 0
+                            ? `Practice ${questionCount} ${
+                                questionCount === 1 ? 'question' : 'questions'
+                              }${testDurationLabel ? ` (${testDurationLabel})` : ''} with instant explanations & class rank.`
+                            : 'Quiz questions for this chapter will appear here once added.'}
+                        </p>
+                      </div>
+
+                      {questionCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={handleStartMockTest}
+                          className="w-full sm:w-auto min-h-[48px] px-6 py-3 rounded-xl bg-white hover:bg-indigo-50 active:scale-[0.98] text-indigo-700 text-sm font-bold flex items-center justify-center gap-2 shadow-sm whitespace-nowrap transition"
+                        >
+                          <PlayCircle className="w-5 h-5" />
+                          Start Mock Test
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
 
@@ -601,53 +642,12 @@ function CourseLearning() {
                       </p>
                       <p className="text-xs text-slate-500 mt-1">
                         {questionCount > 0
-                          ? 'You can still practice the chapter mock test below!'
+                          ? 'You can still practice the chapter mock test above!'
                           : 'Check back soon for study material.'}
                       </p>
                     </div>
                   )}
                 </div>
-
-                {/* Chapter Mock Test Card */}
-                {!isFullscreen && (
-                  <div
-                    className={`${
-                      mobileTab === 'quiz' ? 'block' : 'hidden lg:block'
-                    } bg-gradient-to-br from-indigo-600 to-violet-600 rounded-2xl p-5 sm:p-6 text-white shadow-md shadow-indigo-600/15`}
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div>
-                        <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 text-xs font-semibold mb-2.5">
-                          <HelpCircle className="w-3.5 h-3.5" />
-                          Chapter Practice Quiz
-                        </div>
-                        <h3 className="font-display text-lg sm:text-xl font-extrabold">
-                          {questionCount > 0
-                            ? `Ready to test your knowledge?`
-                            : 'No questions added yet'}
-                        </h3>
-                        <p className="text-sm text-indigo-100 mt-1">
-                          {questionCount > 0
-                            ? `Practice ${questionCount} ${
-                                questionCount === 1 ? 'question' : 'questions'
-                              }${testDurationLabel ? ` (${testDurationLabel})` : ''} with instant explanations & class rank.`
-                            : 'Quiz questions for this chapter will appear here once added.'}
-                        </p>
-                      </div>
-
-                      {questionCount > 0 && (
-                        <button
-                          type="button"
-                          onClick={handleStartMockTest}
-                          className="w-full sm:w-auto min-h-[48px] px-6 py-3 rounded-xl bg-white hover:bg-indigo-50 active:scale-[0.98] text-indigo-700 text-sm font-bold flex items-center justify-center gap-2 shadow-sm whitespace-nowrap transition"
-                        >
-                          <PlayCircle className="w-5 h-5" />
-                          Start Mock Test
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
 
                 {/* Desktop Prev / Next Chapter Row */}
                 {!isFullscreen && (

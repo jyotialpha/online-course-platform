@@ -508,12 +508,21 @@ function Homepage() {
   ];
 
   return (
-    <div className="min-h-screen bg-white text-slate-900 overflow-x-hidden">
+    <div className="min-h-screen bg-gradient-to-b from-blue-50/70 via-white to-sky-50/70 text-slate-900 overflow-x-hidden">
       {/* ==================== HERO ==================== */}
-      <section className="relative overflow-hidden bg-gradient-to-b from-slate-50 via-white to-white">
+      <section className="relative overflow-hidden bg-gradient-to-br from-blue-100/80 via-sky-50/75 to-indigo-100/65">
+        {/* Soft premium ambient blue glows */}
+        <div
+          className="pointer-events-none absolute -top-32 -left-24 w-96 h-96 rounded-full bg-blue-400/20 blur-3xl"
+          aria-hidden="true"
+        />
+        <div
+          className="pointer-events-none absolute top-1/3 -right-24 w-96 h-96 rounded-full bg-sky-400/20 blur-3xl"
+          aria-hidden="true"
+        />
         {/* Subtle grid texture */}
         <div
-          className="absolute inset-0 bg-[radial-gradient(#e2e8f0_1px,transparent_1px)] [background-size:24px_24px] opacity-55 [mask-image:linear-gradient(to_bottom,black,transparent_85%)]"
+          className="absolute inset-0 bg-[radial-gradient(#93c5fd_1px,transparent_1px)] [background-size:26px_26px] opacity-35 [mask-image:linear-gradient(to_bottom,black,transparent_85%)]"
           aria-hidden="true"
         />
 
@@ -589,7 +598,7 @@ function Homepage() {
       </section>
 
       {/* ==================== STATS STRIP ==================== */}
-      <section className="border-y border-slate-200 bg-slate-50/70">
+      <section className="border-y border-blue-100/90 bg-white/80 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-10">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-8">
             {stats.map((stat) => (
@@ -610,7 +619,7 @@ function Homepage() {
       </section>
 
       {/* ==================== COURSES CATALOG ==================== */}
-      <section id="courses" className="py-12 sm:py-16 lg:py-24 scroll-mt-16">
+      <section id="courses" className="py-12 sm:py-16 lg:py-24 scroll-mt-16 bg-gradient-to-b from-white via-blue-50/40 to-sky-50/60">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-5 mb-7 sm:mb-10">
             <div>
@@ -721,7 +730,7 @@ function Homepage() {
       </section>
 
       {/* ==================== HOW IT WORKS ==================== */}
-      <section className="py-12 sm:py-16 lg:py-24 bg-slate-50 border-y border-slate-200/80">
+      <section className="py-12 sm:py-16 lg:py-24 bg-gradient-to-br from-blue-50 via-indigo-50/60 to-sky-50 border-y border-blue-100/90">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-14">
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-600 mb-1.5">
@@ -761,7 +770,7 @@ function Homepage() {
       </section>
 
       {/* ==================== FEATURES ==================== */}
-      <section className="py-12 sm:py-16 lg:py-24">
+      <section className="py-12 sm:py-16 lg:py-24 bg-gradient-to-b from-white via-slate-50/60 to-blue-50/40">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="max-w-2xl mb-8 sm:mb-14">
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-600 mb-1.5">
@@ -799,7 +808,7 @@ function Homepage() {
       </section>
 
       {/* ==================== TESTIMONIALS ==================== */}
-      <section className="py-12 sm:py-16 lg:py-24 bg-slate-50 border-t border-slate-200/80">
+      <section className="py-12 sm:py-16 lg:py-24 bg-gradient-to-br from-sky-50/90 via-blue-50/60 to-indigo-50/70 border-t border-blue-100/90">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-14">
             <p className="text-xs font-bold uppercase tracking-[0.16em] text-indigo-600 mb-1.5">
@@ -843,11 +852,11 @@ function Homepage() {
       </section>
 
       {/* ==================== FINAL CTA ==================== */}
-      <section className="py-12 sm:py-16 lg:py-24 px-4 sm:px-6 lg:px-8">
+      <section className="py-12 sm:py-16 lg:py-24 px-4 sm:px-6 lg:px-8 bg-gradient-to-b from-blue-50/50 via-white to-sky-100/60">
         <div className="max-w-7xl mx-auto">
-          <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-slate-950 px-5 py-10 sm:px-12 sm:py-20 text-center">
+          <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-br from-blue-950 via-blue-900 to-indigo-900 px-5 py-10 sm:px-12 sm:py-20 text-center shadow-2xl shadow-blue-950/20">
             <div
-              className="absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,rgba(79,70,229,0.35),transparent_60%)]"
+              className="absolute inset-0 bg-[radial-gradient(circle_at_25%_0%,rgba(59,130,246,0.45),transparent_55%),radial-gradient(circle_at_85%_100%,rgba(14,165,233,0.3),transparent_55%)]"
               aria-hidden="true"
             />
             <div className="relative max-w-2xl mx-auto space-y-5 sm:space-y-6">
