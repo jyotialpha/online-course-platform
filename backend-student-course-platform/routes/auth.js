@@ -94,7 +94,7 @@ router.post('/admin/login', loginLimiter, async (req, res) => {
     const token = jwt.sign(
       { id: user._id, username: user.username, role: user.role },
       process.env.JWT_SECRET,
-      { expiresIn: '1d' }
+      { expiresIn: '5h' }
     );
     res.json({
       token,
@@ -214,7 +214,7 @@ router.post('/google-signin', loginLimiter, async (req, res) => {
     const token = jwt.sign(
       { id: user._id, email: user.googleProfile.email, role: user.role },
       process.env.JWT_SECRET,
-      { expiresIn: '1d' }
+      { expiresIn: '5h' }
     );
 
     res.json({

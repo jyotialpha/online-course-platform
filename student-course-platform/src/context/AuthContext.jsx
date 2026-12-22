@@ -1,7 +1,39 @@
-import { createContext, useState, useEffect, useContext } from 'react';
+import { createContext, useState, useEffect, useContext, useRef, useCallback } from 'react';
+
+const SESSION_DURATION_MS = 5 * 60 * 60 * 1000; // 5 hours auto-logout
+
+const getTokenExpiryMs = (token) => {
+  if (!token) return null;
+  try {
+    const parts = token.split('.');
+    if (parts.length === 3) {
+      const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const payload = JSON.parse(atob(base64));
+      if (typeof payload.exp === 'number') {
+        return payload.exp * 1000;
+      }
+    }
+  } catch {
+    // Fallback to stored session expiry below
+  }
+  const storedExpiry = Number(localStorage.getItem('sessionExpiresAt'));
+  return Number.isFinite(storedExpiry) && storedExpiry > 0 ? storedExpiry : null;
+};
+
+const emptyUser = {
+  isAuthenticated: false,
+  role: 'guest',
+  name: '',
+  studentClass: '',
+  email: '',
+  username: '',
+  profile: null,
+  googleProfile: null,
+  purchasedCourses: [],
+};
 
 const AuthContext = createContext({
-  user: { isAuthenticated: false, role: 'guest', username: '' },
+  user: emptyUser,
   login: () => {},
   logout: () => {},
   updateUserProfile: () => {},
@@ -39,26 +71,102 @@ const buildUserState = (userData = {}) => {
 };
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState({ isAuthenticated: false, role: 'guest', username: '' });
+  const [user, setUser] = useState(emptyUser);
+  const logoutTimerRef = useRef(null);
 
-  useEffect(() => {
-    const token = localStorage.getItem('token');
-    if (token) {
-      try {
-        const userData = JSON.parse(localStorage.getItem('user')) || {};
-        setUser(buildUserState(userData));
-      } catch {
-        localStorage.removeItem('user');
-      }
-    } else {
-      localStorage.removeItem('user');
+  const clearLogoutTimer = useCallback(() => {
+    if (logoutTimerRef.current) {
+      clearTimeout(logoutTimerRef.current);
+      logoutTimerRef.current = null;
     }
   }, []);
 
+  const logout = useCallback(() => {
+    clearLogoutTimer();
+    setUser(emptyUser);
+    localStorage.removeItem('token');
+    localStorage.removeItem('user');
+    localStorage.removeItem('sessionExpiresAt');
+  }, [clearLogoutTimer]);
+
+  const scheduleAutoLogout = useCallback(
+    (expiryMs) => {
+      clearLogoutTimer();
+      if (!expiryMs) return false;
+      const remaining = expiryMs - Date.now();
+      if (remaining <= 0) {
+        logout();
+        return false;
+      }
+      // Cap setTimeout delay to max safe 32-bit int
+      const delay = Math.min(remaining, 2147483647);
+      logoutTimerRef.current = setTimeout(() => {
+        logout();
+      }, delay);
+      return true;
+    },
+    [clearLogoutTimer, logout]
+  );
+
+  // Restore session on mount & check 5-hour expiry
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (!token) {
+      localStorage.removeItem('user');
+      localStorage.removeItem('sessionExpiresAt');
+      return;
+    }
+
+    const expiryMs = getTokenExpiryMs(token);
+    if (!expiryMs || Date.now() >= expiryMs) {
+      logout();
+      return;
+    }
+
+    try {
+      const userData = JSON.parse(localStorage.getItem('user')) || {};
+      setUser(buildUserState(userData));
+      scheduleAutoLogout(expiryMs);
+    } catch {
+      logout();
+    }
+
+    return () => clearLogoutTimer();
+  }, [logout, scheduleAutoLogout, clearLogoutTimer]);
+
+  // Also check expiry whenever tab wakes up or regains focus
+  useEffect(() => {
+    const checkExpiry = () => {
+      const token = localStorage.getItem('token');
+      if (!token) return;
+      const expiryMs = getTokenExpiryMs(token);
+      if (!expiryMs || Date.now() >= expiryMs) {
+        logout();
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') checkExpiry();
+    };
+
+    window.addEventListener('focus', checkExpiry);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.removeEventListener('focus', checkExpiry);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [logout]);
+
   const login = (token, userData) => {
+    const fallbackExpiry = Date.now() + SESSION_DURATION_MS;
+    const jwtExpiry = getTokenExpiryMs(token);
+    const expiryMs = jwtExpiry ? Math.min(jwtExpiry, fallbackExpiry) : fallbackExpiry;
+
     localStorage.setItem('token', token);
     localStorage.setItem('user', JSON.stringify(userData));
+    localStorage.setItem('sessionExpiresAt', String(expiryMs));
     setUser(buildUserState(userData));
+    scheduleAutoLogout(expiryMs);
   };
 
   const updateUserProfile = ({ name, studentClass }) => {
@@ -84,22 +192,6 @@ export function AuthProvider({ children }) {
     };
     localStorage.setItem('user', JSON.stringify(nextStored));
     setUser(buildUserState(nextStored));
-  };
-
-  const logout = () => {
-    setUser({
-      isAuthenticated: false,
-      role: 'guest',
-      name: '',
-      studentClass: '',
-      email: '',
-      username: '',
-      profile: null,
-      googleProfile: null,
-      purchasedCourses: [],
-    });
-    localStorage.removeItem('token');
-    localStorage.removeItem('user');
   };
 
   return (

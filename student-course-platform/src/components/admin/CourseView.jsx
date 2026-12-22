@@ -17,8 +17,25 @@ import {
   Search,
   Trophy,
   Clock,
+  Download,
   Image as ImageIcon
 } from 'lucide-react';
+
+const escapeHtml = (value) =>
+  String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+const formatDurationShort = (seconds) => {
+  const s = Math.max(0, Math.round(Number(seconds) || 0));
+  if (s === 0) return '—';
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}m ${rem.toString().padStart(2, '0')}s`;
+};
 
 const formatAttemptDate = (dateValue) => {
   if (!dateValue) return '—';
@@ -131,6 +148,267 @@ function CourseView() {
     setOnlyAttempted(Boolean(chapterId));
     const el = document.getElementById('students');
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleDownloadRankReportPDF = () => {
+    const printWin = window.open('', '_blank', 'noopener,noreferrer');
+    if (!printWin) {
+      alert('Please allow pop-ups to download the student rank report PDF.');
+      return;
+    }
+
+    const activeChapter = chaptersList.find((c) => c.chapterId === selectedChapterId);
+    const reportTitle = activeChapter
+      ? `Mock Test Rank Report — ${activeChapter.title}`
+      : `Course Performance & Rank Report`;
+    const testSubtitle = activeChapter
+      ? `${activeChapter.subjectTitle ? `${activeChapter.subjectTitle} • ` : ''}${activeChapter.title} (${activeChapter.questionCount} Questions • ${activeChapter.testDuration} min)`
+      : `All Mock Tests in ${course?.title || 'Course'}`;
+
+    const attempted = studentList
+      .filter((s) => s.attemptsCount > 0)
+      .sort((a, b) => {
+        if (a.rank && b.rank) return a.rank - b.rank;
+        if (b.bestScore !== a.bestScore) return (b.bestScore || 0) - (a.bestScore || 0);
+        return (a.bestTimeSpent || 0) - (b.bestTimeSpent || 0);
+      });
+    const notAttempted = studentList.filter((s) => !s.attemptsCount || s.attemptsCount === 0);
+    const orderedForPdf = onlyAttempted ? attempted : [...attempted, ...notAttempted];
+
+    const top3 = attempted.slice(0, 3);
+    const avgScore =
+      attempted.length > 0
+        ? Math.round(attempted.reduce((sum, s) => sum + (Number(s.bestScore) || 0), 0) / attempted.length)
+        : 0;
+    const topScore = attempted.length > 0 ? Math.max(...attempted.map((s) => Number(s.bestScore) || 0)) : 0;
+    const generatedAt = new Date().toLocaleString('en-IN', {
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+
+    const absLogoUrl = `${window.location.origin}/linnetclasses-logo.jpg`;
+
+    const medalStyles = {
+      1: { label: 'RANK #1 • GOLD', bg: '#fff8e1', border: '#d99b1e', badge: '#d99b1e', text: '#7c4e04' },
+      2: { label: 'RANK #2 • SILVER', bg: '#f1f5f9', border: '#64748b', badge: '#64748b', text: '#334155' },
+      3: { label: 'RANK #3 • BRONZE', bg: '#fff1e6', border: '#c26d27', badge: '#c26d27', text: '#7c3a0f' },
+    };
+
+    const top3Html =
+      top3.length > 0
+        ? `
+      <div class="podium-section">
+        <div class="section-heading">TOP PERFORMERS (MERIT PODIUM)</div>
+        <div class="podium-grid">
+          ${top3
+            .map((st, idx) => {
+              const r = st.rank || idx + 1;
+              const style = medalStyles[r] || medalStyles[3];
+              return `
+              <div class="podium-card" style="background:${style.bg};border:1.5px solid ${style.border};">
+                <div class="podium-badge" style="background:${style.badge};">${style.label}</div>
+                <div class="podium-name">${escapeHtml(st.name)}</div>
+                <div class="podium-meta">${escapeHtml(st.studentClass || 'Class —')}</div>
+                <div class="podium-score-row">
+                  <div>
+                    <div class="pm-lbl">BEST SCORE</div>
+                    <div class="pm-val" style="color:${style.text};">${escapeHtml(st.bestScore)}%</div>
+                  </div>
+                  <div>
+                    <div class="pm-lbl">ATTEMPTS</div>
+                    <div class="pm-val-sm">${escapeHtml(st.attemptsCount)}</div>
+                  </div>
+                  <div>
+                    <div class="pm-lbl">BEST TIME</div>
+                    <div class="pm-val-sm">${escapeHtml(formatDurationShort(st.bestTimeSpent))}</div>
+                  </div>
+                </div>
+              </div>`;
+            })
+            .join('')}
+        </div>
+      </div>`
+        : '';
+
+    const rowsHtml = orderedForPdf
+      .map((s) => {
+        const isTop1 = s.rank === 1;
+        const isTop2 = s.rank === 2;
+        const isTop3 = s.rank === 3;
+        const rowClass = isTop1
+          ? 'row-rank-1'
+          : isTop2
+          ? 'row-rank-2'
+          : isTop3
+          ? 'row-rank-3'
+          : '';
+        const rankBadge = s.rank
+          ? `<span class="rank-pill ${isTop1 ? 'r1' : isTop2 ? 'r2' : isTop3 ? 'r3' : 'rn'}">#${s.rank}</span>`
+          : `<span class="muted">—</span>`;
+        const scoreClass =
+          s.bestScore === null
+            ? 'muted'
+            : s.bestScore >= 75
+            ? 'score-high'
+            : s.bestScore >= 40
+            ? 'score-mid'
+            : 'score-low';
+
+        return `
+          <tr class="${rowClass}">
+            <td class="tc">${rankBadge}</td>
+            <td>
+              <div class="st-name">${escapeHtml(s.name)}</div>
+              <div class="st-email">${escapeHtml(s.email || '')}</div>
+            </td>
+            <td class="tc">${escapeHtml(s.studentClass || '—')}</td>
+            <td class="tc">${s.attemptsCount > 0 ? escapeHtml(s.attemptsCount) : '<span class="muted">0</span>'}</td>
+            <td class="tc"><span class="${scoreClass}">${s.bestScore !== null ? `${escapeHtml(s.bestScore)}%` : '—'}</span></td>
+            <td class="tc">${s.latestScore !== null ? `${escapeHtml(s.latestScore)}%` : '—'}</td>
+            <td class="tc">${s.attemptsCount > 0 ? escapeHtml(formatDurationShort(s.bestTimeSpent)) : '—'}</td>
+            <td class="tl date-cell">${s.lastTestAt ? escapeHtml(formatAttemptDate(s.lastTestAt)) : '<span class="muted">Not attempted</span>'}</td>
+          </tr>`;
+      })
+      .join('');
+
+    const doc = printWin.document;
+    doc.open();
+    doc.write(`<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(reportTitle)} - Linnet Classes</title>
+  <style>
+    @page { size: A4 landscape; margin: 10mm; }
+    * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    body { margin: 0; font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; background: #fff; }
+    .header {
+      display: flex; align-items: center; justify-content: space-between;
+      border-bottom: 3px solid #c8942e; padding: 10px 14px 12px;
+      background: linear-gradient(90deg, #f8fafc 0%, #eff6ff 100%);
+      border-top: 5px solid #062a56;
+    }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .logo { height: 52px; width: auto; object-fit: contain; mix-blend-mode: multiply; }
+    .org-title { font-size: 18px; font-weight: 800; color: #062a56; letter-spacing: 0.4px; margin: 0; }
+    .org-sub { font-size: 10px; font-weight: 700; color: #9e7322; letter-spacing: 1.5px; margin: 2px 0 0; }
+    .report-meta { text-align: right; }
+    .report-title { font-size: 15px; font-weight: 800; color: #062a56; margin: 0; }
+    .report-sub { font-size: 11px; color: #334155; margin: 3px 0 0; font-weight: 600; }
+    .report-date { font-size: 9.5px; color: #64748b; margin: 3px 0 0; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0; }
+    .kpi { border: 1px solid #cbd5e1; border-left: 4px solid #062a56; border-radius: 6px; padding: 8px 12px; background: #f8fafc; }
+    .kpi.gold { border-left-color: #c8942e; }
+    .kpi.green { border-left-color: #059669; }
+    .kpi-lbl { font-size: 9px; font-weight: 700; color: #64748b; letter-spacing: 0.8px; text-transform: uppercase; }
+    .kpi-val { font-size: 18px; font-weight: 800; color: #062a56; margin-top: 2px; }
+    .section-heading { font-size: 10px; font-weight: 800; color: #062a56; letter-spacing: 1.4px; margin: 12px 0 6px; text-transform: uppercase; }
+    .podium-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 12px; }
+    .podium-card { border-radius: 8px; padding: 10px 12px; text-align: center; }
+    .podium-badge { display: inline-block; color: #fff; font-size: 8.5px; font-weight: 800; letter-spacing: 1px; padding: 2px 8px; border-radius: 999px; margin-bottom: 6px; }
+    .podium-name { font-size: 13.5px; font-weight: 800; color: #062a56; }
+    .podium-meta { font-size: 10px; color: #475569; margin: 2px 0 8px; font-weight: 600; }
+    .podium-score-row { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid rgba(15,23,42,0.1); padding-top: 6px; gap: 4px; }
+    .pm-lbl { font-size: 7.5px; font-weight: 700; color: #64748b; }
+    .pm-val { font-size: 14px; font-weight: 800; }
+    .pm-val-sm { font-size: 11.5px; font-weight: 700; color: #0f172a; }
+    table { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: 10.5px; }
+    thead th { background: #062a56; color: #fff; padding: 8px 6px; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; }
+    tbody td { padding: 7px 6px; border-bottom: 1px solid #e2e8f0; vertical-align: middle; }
+    .row-rank-1 { background: #fff9db !important; font-weight: 600; }
+    .row-rank-2 { background: #f1f5f9 !important; font-weight: 600; }
+    .row-rank-3 { background: #fff1e6 !important; font-weight: 600; }
+    .rank-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 9.5px; font-weight: 800; }
+    .rank-pill.r1 { background: #d99b1e; color: #fff; }
+    .rank-pill.r2 { background: #64748b; color: #fff; }
+    .rank-pill.r3 { background: #c26d27; color: #fff; }
+    .rank-pill.rn { background: #e2e8f0; color: #0f172a; }
+    .st-name { font-weight: 700; color: #0f172a; }
+    .st-email { font-size: 9px; color: #64748b; }
+    .tc { text-align: center; }
+    .tl { text-align: left; }
+    .date-cell { font-size: 9.5px; color: #334155; }
+    .muted { color: #94a3b8; }
+    .score-high { color: #059669; font-weight: 800; }
+    .score-mid { color: #b45309; font-weight: 800; }
+    .score-low { color: #dc2626; font-weight: 800; }
+    .footer { display: flex; justify-content: space-between; align-items: center; margin-top: 16px; padding-top: 8px; border-top: 1.5px solid #cbd5e1; font-size: 9.5px; color: #475569; }
+    .dir-sig { text-align: right; }
+    .dir-name { font-weight: 800; color: #062a56; font-size: 10px; }
+    .dir-role { color: #9e7322; font-weight: 700; font-size: 9px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <img src="${escapeHtml(absLogoUrl)}" alt="Linnet Classes" class="logo" />
+      <div>
+        <h1 class="org-title">LINNET CLASSES</h1>
+        <p class="org-sub">BHUBANESWAR, ODISHA</p>
+      </div>
+    </div>
+    <div class="report-meta">
+      <p class="report-title">${escapeHtml(reportTitle)}</p>
+      <p class="report-sub">Course: ${escapeHtml(course?.title || '')} &nbsp;|&nbsp; ${escapeHtml(testSubtitle)}</p>
+      <p class="report-date">Generated on: ${escapeHtml(generatedAt)}</p>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="kpi-lbl">Total Enrolled</div>
+      <div class="kpi-val">${escapeHtml(studentSummary.enrolledCount)}</div>
+    </div>
+    <div class="kpi green">
+      <div class="kpi-lbl">Students Attempted</div>
+      <div class="kpi-val">${escapeHtml(attempted.length)}</div>
+    </div>
+    <div class="kpi gold">
+      <div class="kpi-lbl">Highest Score</div>
+      <div class="kpi-val">${escapeHtml(topScore)}%</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-lbl">Average Best Score</div>
+      <div class="kpi-val">${escapeHtml(avgScore)}%</div>
+    </div>
+  </div>
+
+  ${top3Html}
+
+  <div class="section-heading">Complete Student Merit &amp; Rank List (${orderedForPdf.length} Students)</div>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:7%;">Rank</th>
+        <th style="width:27%;text-align:left;">Student Name &amp; Email</th>
+        <th style="width:10%;">Class</th>
+        <th style="width:8%;">Attempts</th>
+        <th style="width:10%;">Best Score</th>
+        <th style="width:10%;">Latest Score</th>
+        <th style="width:10%;">Best Time</th>
+        <th style="width:18%;text-align:left;">Last Attempt</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${rowsHtml || '<tr><td colspan="8" class="tc muted" style="padding:20px;">No students found for this selection.</td></tr>'}
+    </tbody>
+  </table>
+
+  <div class="footer">
+    <div>Official Academic Rank Report &bull; Linnet Classes, Bhubaneswar, Odisha</div>
+    <div class="dir-sig">
+      <div class="dir-name">MANAS KUMAR SANKHUA</div>
+      <div class="dir-role">Director, Linnet Classes</div>
+    </div>
+  </div>
+</body>
+</html>`);
+    doc.close();
+    printWin.focus();
+    setTimeout(() => printWin.print(), 450);
   };
 
   const fetchCourse = async () => {
@@ -470,8 +748,8 @@ function CourseView() {
                                                     {String.fromCharCode(65 + optionIndex)}.
                                                   </span>
                                                   <span className={`text-xs ${optionIndex === question.correctAnswer
-                                                      ? 'text-green-700 font-semibold'
-                                                      : 'text-gray-700'
+                                                    ? 'text-green-700 font-semibold'
+                                                    : 'text-gray-700'
                                                     }`}>
                                                     {option}
                                                   </span>
@@ -543,6 +821,15 @@ function CourseView() {
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold">
                 {studentSummary.attemptedCount} Attempted
               </span>
+              <button
+                type="button"
+                onClick={handleDownloadRankReportPDF}
+                disabled={studentsLoading || studentList.length === 0}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#062a56] hover:bg-[#0a3c78] text-white text-xs font-semibold shadow-sm transition disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download Rank PDF
+              </button>
             </div>
           </div>
 
@@ -676,10 +963,10 @@ function CourseView() {
                             {student.rank ? (
                               <span
                                 className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${student.rank === 1
-                                    ? 'bg-amber-100 text-amber-800'
-                                    : student.rank <= 3
-                                      ? 'bg-blue-100 text-blue-800'
-                                      : 'bg-gray-100 text-gray-700'
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : student.rank <= 3
+                                    ? 'bg-blue-100 text-blue-800'
+                                    : 'bg-gray-100 text-gray-700'
                                   }`}
                               >
                                 {student.rank === 1 && <Trophy className="h-3 w-3" />}
@@ -735,10 +1022,10 @@ function CourseView() {
                           {student.bestScore !== null ? (
                             <span
                               className={`text-sm font-bold tabular-nums ${student.bestScore >= 75
-                                  ? 'text-emerald-600'
-                                  : student.bestScore >= 40
-                                    ? 'text-amber-600'
-                                    : 'text-red-600'
+                                ? 'text-emerald-600'
+                                : student.bestScore >= 40
+                                  ? 'text-amber-600'
+                                  : 'text-red-600'
                                 }`}
                             >
                               {student.bestScore}%

@@ -635,19 +635,20 @@ class StudentController {
         };
       });
 
-      // Compute rank when filtered to a specific test (chapter)
-      if (selectedChapterId) {
-        const rankedParticipants = rows
-          .filter((r) => r.attemptsCount > 0)
-          .sort((a, b) => {
-            if (b.bestScore !== a.bestScore) return b.bestScore - a.bestScore;
-            if (a.bestTimeSpent !== b.bestTimeSpent) return a.bestTimeSpent - b.bestTimeSpent;
-            return new Date(a.bestCompletedAt) - new Date(b.bestCompletedAt);
-          });
-        rankedParticipants.forEach((p, idx) => {
-          p.rank = idx + 1;
+      // Compute rank across all students who attempted (specific test or overall course)
+      const rankedParticipants = rows
+        .filter((r) => r.attemptsCount > 0)
+        .sort((a, b) => {
+          if (b.bestScore !== a.bestScore) return b.bestScore - a.bestScore;
+          if (!selectedChapterId && (b.averageScore || 0) !== (a.averageScore || 0)) {
+            return (b.averageScore || 0) - (a.averageScore || 0);
+          }
+          if (a.bestTimeSpent !== b.bestTimeSpent) return a.bestTimeSpent - b.bestTimeSpent;
+          return new Date(a.bestCompletedAt) - new Date(b.bestCompletedAt);
         });
-      }
+      rankedParticipants.forEach((p, idx) => {
+        p.rank = idx + 1;
+      });
 
       // Apply search filter
       const filteredRows = search

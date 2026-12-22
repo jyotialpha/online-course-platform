@@ -13,10 +13,13 @@ import {
   RotateCcw,
   TrendingUp,
   Trophy,
+  UserCheck,
   Users,
+  X,
   XCircle,
 } from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
+import { useAuth } from '../context/AuthContext';
 import progressService from '../services/progressService';
 import CertificateModal from '../components/student/CertificateModal';
 import Swal from 'sweetalert2';
@@ -24,6 +27,7 @@ import Swal from 'sweetalert2';
 function MockTest() {
   const { courseId, subjectIndex, chapterIndex } = useParams();
   const navigate = useNavigate();
+  const { user, updateUserProfile } = useAuth();
 
   const [chapter, setChapter] = useState(null);
   const [currentQuestion, setCurrentQuestion] = useState(0);
@@ -42,6 +46,13 @@ function MockTest() {
     isOpen: false,
     data: null,
     loading: false,
+  });
+  const [profilePrompt, setProfilePrompt] = useState({
+    isOpen: false,
+    name: '',
+    studentClass: '',
+    saving: false,
+    error: '',
   });
 
   const answersRef = useRef({});
@@ -138,13 +149,74 @@ function MockTest() {
     }
   };
 
-  const startTest = () => {
+  const beginTestNow = () => {
     if (!chapter?.questions?.length) return;
     const durationSecs = getTestDurationSeconds(chapter);
     endTimeRef.current = Date.now() + durationSecs * 1000;
     setTimeLeft(durationSecs);
     setTestStartTime(Date.now());
     setTestStarted(true);
+  };
+
+  // Show Name & Class confirmation popup (with Skip option) before starting timer
+  const startTest = () => {
+    if (!chapter?.questions?.length) return;
+    const initialName = user?.profile?.name || user?.name || user?.googleProfile?.name || '';
+    const initialClass = user?.profile?.studentClass || user?.studentClass || '';
+    setProfilePrompt({
+      isOpen: true,
+      name: initialName,
+      studentClass: initialClass,
+      saving: false,
+      error: '',
+    });
+
+    // Silently sync latest saved profile from server in case it was updated elsewhere
+    progressService
+      .getProfile()
+      .then((res) => {
+        const p = res?.data?.profile;
+        if (p) {
+          setProfilePrompt((prev) =>
+            prev.isOpen
+              ? {
+                  ...prev,
+                  name: prev.name || p.name || '',
+                  studentClass: prev.studentClass || p.studentClass || '',
+                }
+              : prev
+          );
+        }
+      })
+      .catch(() => {});
+  };
+
+  const handleSaveProfileAndStart = async (e) => {
+    e.preventDefault();
+    const trimmedName = profilePrompt.name.trim();
+    const trimmedClass = profilePrompt.studentClass.trim();
+    if (!trimmedName) {
+      setProfilePrompt((prev) => ({ ...prev, error: 'Please enter your name or click Skip.' }));
+      return;
+    }
+    setProfilePrompt((prev) => ({ ...prev, saving: true, error: '' }));
+    try {
+      await progressService.updateProfile({ name: trimmedName, studentClass: trimmedClass });
+      updateUserProfile({ name: trimmedName, studentClass: trimmedClass });
+      setProfilePrompt((prev) => ({ ...prev, isOpen: false, saving: false }));
+      beginTestNow();
+    } catch (err) {
+      setProfilePrompt((prev) => ({
+        ...prev,
+        saving: false,
+        error: err.message || 'Could not update profile. You can also skip and start now.',
+      }));
+    }
+  };
+
+  const handleSkipProfileAndStart = () => {
+    setProfilePrompt((prev) => ({ ...prev, isOpen: false, error: '' }));
+    beginTestNow();
   };
 
   const handleAnswerSelect = (questionIndex, optionIndex) => {
@@ -423,6 +495,99 @@ function MockTest() {
             </button>
           </div>
         </motion.div>
+
+        {/* Pre-test Name & Class Confirmation Popup (with Skip option) */}
+        {profilePrompt.isOpen && (
+          <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-md w-full p-5 sm:p-6"
+            >
+              <div className="flex items-start justify-between gap-3 mb-4">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center flex-shrink-0">
+                    <UserCheck className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="font-display text-lg font-extrabold text-slate-900 leading-tight">
+                      Update Name &amp; Class
+                    </h2>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      This will appear on your <span className="font-semibold text-slate-700">Linnet Classes</span> certificate.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setProfilePrompt((prev) => ({ ...prev, isOpen: false }))}
+                  aria-label="Close popup"
+                  className="w-8 h-8 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 flex items-center justify-center flex-shrink-0"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveProfileAndStart} className="space-y-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Full Name (for Certificate)
+                  </label>
+                  <input
+                    type="text"
+                    value={profilePrompt.name}
+                    onChange={(e) =>
+                      setProfilePrompt((prev) => ({ ...prev, name: e.target.value, error: '' }))
+                    }
+                    placeholder="Enter your full name"
+                    maxLength={80}
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Class / Grade
+                  </label>
+                  <input
+                    type="text"
+                    value={profilePrompt.studentClass}
+                    onChange={(e) =>
+                      setProfilePrompt((prev) => ({ ...prev, studentClass: e.target.value }))
+                    }
+                    placeholder="e.g., Class 10, Class 12, B.Ed."
+                    maxLength={40}
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+
+                {profilePrompt.error && (
+                  <p className="text-xs font-medium text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+                    {profilePrompt.error}
+                  </p>
+                )}
+
+                <div className="pt-2 flex flex-col sm:flex-row gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleSkipProfileAndStart}
+                    disabled={profilePrompt.saving}
+                    className="flex-1 min-h-[44px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition disabled:opacity-60"
+                  >
+                    Skip &amp; Start Test
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={profilePrompt.saving}
+                    className="flex-1 min-h-[44px] px-4 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm transition disabled:opacity-60"
+                  >
+                    {profilePrompt.saving ? 'Saving...' : 'Save & Start Test'}
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
 
         <CertificateModal
           isOpen={certificateModal.isOpen}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Award, Download, Printer, Trophy, X } from 'lucide-react';
 
@@ -408,6 +408,37 @@ const drawScallopedSealCanvas = (ctx, cx, cy) => {
 
 const CertificateModal = ({ isOpen, onClose, certificate }) => {
   const [downloading, setDownloading] = useState(false);
+  const historyPushedRef = useRef(false);
+
+  // Intercept browser/mobile Back button so closing the certificate returns to the score page
+  useEffect(() => {
+    if (!isOpen || !certificate) return;
+
+    window.history.pushState({ certificateModalOpen: true }, '');
+    historyPushedRef.current = true;
+
+    const handlePopState = () => {
+      historyPushedRef.current = false;
+      onClose();
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+      if (historyPushedRef.current && window.history.state?.certificateModalOpen) {
+        historyPushedRef.current = false;
+        window.history.back();
+      }
+    };
+  }, [isOpen, certificate, onClose]);
+
+  const handleClose = () => {
+    if (historyPushedRef.current && window.history.state?.certificateModalOpen) {
+      window.history.back();
+    } else {
+      onClose();
+    }
+  };
 
   if (!isOpen || !certificate) return null;
 
@@ -875,7 +906,7 @@ const CertificateModal = ({ isOpen, onClose, certificate }) => {
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleClose}
             aria-label="Close certificate"
             className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
           >
