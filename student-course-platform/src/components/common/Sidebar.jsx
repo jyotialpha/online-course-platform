@@ -39,6 +39,7 @@ const Sidebar = () => {
     user.role === 'admin'
       ? [
           { path: '/admin/dashboard', label: 'Dashboard', icon: LayoutDashboard },
+          { path: '/admin/courses', label: 'Course Management', icon: BookOpen },
           { path: '/admin/create-course', label: 'Create Course', icon: PlusCircle },
           { path: '/admin/students', label: 'Student Details', icon: Users },
           { path: '/admin/payments', label: 'Payment Analytics', icon: DollarSign },

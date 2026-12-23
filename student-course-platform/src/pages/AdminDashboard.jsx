@@ -40,7 +40,8 @@ const cardVariants = {
   },
 };
 
-const AdminDashboardContent = () => {
+const AdminDashboardContent = ({ view = 'dashboard' }) => {
+  const isCoursesView = view === 'courses';
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [courses, setCourses] = useState([]);
@@ -301,60 +302,85 @@ const AdminDashboardContent = () => {
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">Welcome back, {user.username}!</h1>
-          <p className="mt-2 text-gray-600">Manage your courses and content from the admin dashboard.</p>
+        <div className="mb-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div>
+            <h1 className="text-3xl font-bold text-gray-900">
+              {isCoursesView ? 'Course Management' : `Welcome back, ${user.username}!`}
+            </h1>
+            <p className="mt-2 text-gray-600">
+              {isCoursesView
+                ? 'View, edit, manage students, download rank PDFs, or remove your courses.'
+                : 'Manage your courses and content from the admin dashboard.'}
+            </p>
+          </div>
+          {isCoursesView && (
+            <Link
+              to="/admin/create-course"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition whitespace-nowrap"
+            >
+              <PlusCircle className="h-4 w-4" />
+              Create Course
+            </Link>
+          )}
         </div>
 
-        {/* Debug Section - Remove this in production */}
-        {/* <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-6">
-          <h3 className="text-lg font-semibold text-yellow-800 mb-2">Debug Information</h3>
-          <div className="text-sm text-yellow-700 space-y-1">
-            <p><strong>User Authenticated:</strong> {user.isAuthenticated ? 'Yes' : 'No'}</p>
-            <p><strong>User Role:</strong> {user.role}</p>
-            <p><strong>Username:</strong> {user.username}</p>
-            <p><strong>Token Present:</strong> {localStorage.getItem('token') ? 'Yes' : 'No'}</p>
-            <p><strong>API Base URL:</strong> {API_BASE_URL}</p>
-          </div>
-          <button
-            onClick={testAPIConnection}
-            className="mt-2 px-3 py-1 bg-yellow-600 text-white text-xs rounded hover:bg-yellow-700"
-          >
-            Test API Connection
-          </button>
-        </div> */}
-
-        {/* Quick Actions */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-12">
-          {dashboardCards.map((card, index) => (
+        {/* Quick Actions (Dashboard view only) */}
+        {!isCoursesView && (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-10">
             <motion.div
-              key={card.title}
-              custom={index}
+              custom={0}
               initial="hidden"
               animate="visible"
               whileHover="hover"
               variants={cardVariants}
-              className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden hover:shadow-md transition-shadow duration-200"
+              className="bg-white rounded-xl shadow-sm border border-blue-200 overflow-hidden hover:shadow-md transition-shadow duration-200"
             >
               <div className="p-6">
-                <div className="flex items-center justify-center h-12 w-12 rounded-full bg-indigo-50 mb-4">
-                  {card.icon}
+                <div className="flex items-center justify-center h-12 w-12 rounded-full bg-blue-50 mb-4">
+                  <BookOpen className="h-8 w-8 text-blue-600" />
                 </div>
-                <h3 className="text-lg font-semibold text-gray-900 mb-2">{card.title}</h3>
-                <p className="text-gray-600 text-sm mb-6">{card.description}</p>
+                <h3 className="text-lg font-semibold text-gray-900 mb-2">Course Management</h3>
+                <p className="text-gray-600 text-sm mb-6">
+                  Browse all courses, view enrolled students, test ranks, and download rank PDFs.
+                </p>
                 <Link
-                  to={card.link}
-                  className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-colors duration-200"
+                  to="/admin/courses"
+                  className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 transition-colors duration-200"
                 >
-                  {card.buttonText}
+                  Open Course Management
                 </Link>
               </div>
             </motion.div>
-          ))}
-        </div>
+            {dashboardCards.map((card, index) => (
+              <motion.div
+                key={card.title}
+                custom={index + 1}
+                initial="hidden"
+                animate="visible"
+                whileHover="hover"
+                variants={cardVariants}
+                className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden hover:shadow-md transition-shadow duration-200"
+              >
+                <div className="p-6">
+                  <div className="flex items-center justify-center h-12 w-12 rounded-full bg-indigo-50 mb-4">
+                    {card.icon}
+                  </div>
+                  <h3 className="text-lg font-semibold text-gray-900 mb-2">{card.title}</h3>
+                  <p className="text-gray-600 text-sm mb-6">{card.description}</p>
+                  <Link
+                    to={card.link}
+                    className="inline-flex items-center px-4 py-2 border border-transparent text-sm font-medium rounded-md shadow-sm text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-colors duration-200"
+                  >
+                    {card.buttonText}
+                  </Link>
+                </div>
+              </motion.div>
+            ))}
+          </div>
+        )}
 
-        {/* Course Management Section */}
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6">
+        {/* Course Management Section (shown on /admin/courses sidebar page) */}
+        <div className={`bg-white rounded-xl shadow-sm border border-gray-200 p-6 ${!isCoursesView ? 'hidden' : ''}`}>
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-6">
             <h2 className="text-xl font-semibold text-gray-900 mb-4 sm:mb-0">Course Management</h2>
             <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
@@ -526,8 +552,8 @@ const AdminDashboardContent = () => {
           )}
         </div>
 
-        {/* Pagination Controls */}
-        {totalPages > 1 && (
+        {/* Pagination Controls (Course Management view only) */}
+        {isCoursesView && totalPages > 1 && (
           <div className="mt-6 flex items-center justify-between relative">
             {paginationLoading && (
               <div className="absolute inset-0 bg-white bg-opacity-75 flex items-center justify-center rounded-lg">
@@ -684,9 +710,9 @@ const AdminDashboardContent = () => {
   );
 }
 
-const AdminDashboard = () => (
+const AdminDashboard = ({ view = 'dashboard' }) => (
   <ErrorBoundary>
-    <AdminDashboardContent />
+    <AdminDashboardContent view={view} />
   </ErrorBoundary>
 );
 

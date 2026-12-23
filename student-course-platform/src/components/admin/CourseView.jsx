@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { API_BASE_URL } from '../../config/api';
+import { printHtml } from '../../utils/printHtml';
 import {
   BookOpen,
   FileText,
@@ -151,12 +152,6 @@ function CourseView() {
   };
 
   const handleDownloadRankReportPDF = () => {
-    const printWin = window.open('', '_blank', 'noopener,noreferrer');
-    if (!printWin) {
-      alert('Please allow pop-ups to download the student rank report PDF.');
-      return;
-    }
-
     const activeChapter = chaptersList.find((c) => c.chapterId === selectedChapterId);
     const reportTitle = activeChapter
       ? `Mock Test Rank Report — ${activeChapter.title}`
@@ -274,9 +269,7 @@ function CourseView() {
       })
       .join('');
 
-    const doc = printWin.document;
-    doc.open();
-    doc.write(`<!DOCTYPE html>
+    printHtml(`<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8" />
@@ -406,9 +399,6 @@ function CourseView() {
   </div>
 </body>
 </html>`);
-    doc.close();
-    printWin.focus();
-    setTimeout(() => printWin.print(), 450);
   };
 
   const fetchCourse = async () => {

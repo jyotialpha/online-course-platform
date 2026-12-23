@@ -142,7 +142,15 @@ function AppContent() {
               path="/admin/dashboard" 
               element={
                 <ProtectedRoute allowedRoles={['admin']}>
-                  <AdminDashboard />
+                  <AdminDashboard view="dashboard" />
+                </ProtectedRoute>
+              }
+            />
+            <Route 
+              path="/admin/courses" 
+              element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminDashboard view="courses" />
                 </ProtectedRoute>
               }
             />

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Award, Download, Printer, Trophy, X } from 'lucide-react';
+import { printHtml } from '../../utils/printHtml';
 
 const LOGO_URL = '/linnetclasses-logo.jpg';
 const ORG_ADDRESS = 'BHUBANESWAR, ODISHA';
@@ -269,42 +270,42 @@ const drawCanvasBackground = (ctx, W, H) => {
   ctx.fill();
 
   // Bottom-right gold swoosh gradient
-  const goldGradBR = ctx.createLinearGradient(W * 0.56, H, W, H * 0.74);
+  const goldGradBR = ctx.createLinearGradient(W * 0.62, H, W, H * 0.85);
   goldGradBR.addColorStop(0, '#9c6c19');
   goldGradBR.addColorStop(0.3, '#f6da8a');
   goldGradBR.addColorStop(0.58, '#b68322');
   goldGradBR.addColorStop(0.84, '#f0cb6e');
   goldGradBR.addColorStop(1, '#d8aa4c');
 
-  // Bottom-right outer navy fold
+  // Bottom-right outer navy fold (kept low so Director name & title stay 100% readable)
   ctx.fillStyle = '#082752';
   ctx.beginPath();
   ctx.moveTo(W, H);
-  ctx.lineTo(W * 0.57, H);
-  ctx.bezierCurveTo(W * 0.74, H * 0.93, W * 0.87, H * 0.86, W, H * 0.78);
+  ctx.lineTo(W * 0.64, H);
+  ctx.bezierCurveTo(W * 0.79, H * 0.96, W * 0.905, H * 0.92, W, H * 0.88);
   ctx.closePath();
   ctx.fill();
 
   // Bottom-right gold ribbon stripe
   ctx.fillStyle = goldGradBR;
   ctx.beginPath();
-  ctx.moveTo(W, H * 0.805);
-  ctx.bezierCurveTo(W * 0.86, H * 0.885, W * 0.73, H * 0.95, W * 0.6, H);
-  ctx.lineTo(W * 0.54, H);
-  ctx.bezierCurveTo(W * 0.71, H * 0.925, W * 0.85, H * 0.845, W, H * 0.755);
+  ctx.moveTo(W, H * 0.9);
+  ctx.bezierCurveTo(W * 0.902, H * 0.937, W * 0.785, H * 0.972, W * 0.665, H);
+  ctx.lineTo(W * 0.618, H);
+  ctx.bezierCurveTo(W * 0.762, H * 0.955, W * 0.89, H * 0.91, W, H * 0.862);
   ctx.closePath();
   ctx.fill();
 
   // Bottom-right deepest navy corner
-  const navyGradBR = ctx.createLinearGradient(W, H, W * 0.68, H * 0.8);
+  const navyGradBR = ctx.createLinearGradient(W, H, W * 0.74, H * 0.89);
   navyGradBR.addColorStop(0, '#041a38');
   navyGradBR.addColorStop(0.65, '#072a57');
   navyGradBR.addColorStop(1, '#0d3f7c');
   ctx.fillStyle = navyGradBR;
   ctx.beginPath();
   ctx.moveTo(W, H);
-  ctx.lineTo(W * 0.63, H);
-  ctx.bezierCurveTo(W * 0.77, H * 0.955, W * 0.89, H * 0.895, W, H * 0.815);
+  ctx.lineTo(W * 0.692, H);
+  ctx.bezierCurveTo(W * 0.818, H * 0.97, W * 0.92, H * 0.935, W, H * 0.902);
   ctx.closePath();
   ctx.fill();
 
@@ -658,48 +659,48 @@ const CertificateModal = ({ isOpen, onClose, certificate }) => {
       drawMetricPill(startX, 'SCORE', scoreDisplay, '#062a56', true);
       drawMetricPill(startX + boxW + gap, 'RANK', rankDisplay, '#e08214', false);
 
-      // Footer row
-      const lineY = 1280;
+      // Footer row (raised slightly so Director signature, name & title sit on pure white)
+      const lineY = 1218;
 
       // Left: Date Issued
       ctx.strokeStyle = '#062a56';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.moveTo(190, lineY);
-      ctx.lineTo(710, lineY);
+      ctx.moveTo(220, lineY);
+      ctx.lineTo(700, lineY);
       ctx.stroke();
 
       ctx.textAlign = 'center';
       ctx.fillStyle = '#062a56';
       ctx.font = '700 32px Inter, Arial, sans-serif';
-      ctx.fillText(formattedDate, 450, lineY - 22);
+      ctx.fillText(formattedDate, 460, lineY - 22);
 
       ctx.fillStyle = '#0f2544';
       ctx.font = '700 25px Inter, Arial, sans-serif';
-      ctx.fillText('DATE ISSUED', 450, lineY + 44);
+      ctx.fillText('DATE ISSUED', 460, lineY + 42);
 
       // Center: Scalloped Gold & Navy Seal
-      drawScallopedSealCanvas(ctx, W / 2, lineY - 24);
+      drawScallopedSealCanvas(ctx, W / 2, lineY - 18);
 
       // Right: Director Signature
       ctx.strokeStyle = '#062a56';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.moveTo(W - 710, lineY);
-      ctx.lineTo(W - 190, lineY);
+      ctx.moveTo(W - 700, lineY);
+      ctx.lineTo(W - 220, lineY);
       ctx.stroke();
 
       ctx.fillStyle = '#062a56';
       ctx.font = '68px "Great Vibes", "Playfair Display", Georgia, serif';
-      ctx.fillText(DIRECTOR_SIGNATURE, W - 450, lineY - 24);
+      ctx.fillText(DIRECTOR_SIGNATURE, W - 460, lineY - 22);
 
       ctx.fillStyle = '#062a56';
       ctx.font = '800 27px Inter, Arial, sans-serif';
-      ctx.fillText(DIRECTOR_NAME, W - 450, lineY + 42);
+      ctx.fillText(DIRECTOR_NAME, W - 460, lineY + 40);
 
       ctx.fillStyle = '#e08214';
       ctx.font = '700 26px Inter, Arial, sans-serif';
-      ctx.fillText(DIRECTOR_TITLE, W - 450, lineY + 78);
+      ctx.fillText(DIRECTOR_TITLE, W - 460, lineY + 74);
 
       // Subtle Certificate ID
       if (certificate.certificateId) {
@@ -722,16 +723,8 @@ const CertificateModal = ({ isOpen, onClose, certificate }) => {
   };
 
   const handlePrint = () => {
-    const printWin = window.open('', '_blank', 'noopener,noreferrer');
-    if (!printWin) {
-      alert('Please allow pop-ups to print or save your certificate as PDF.');
-      return;
-    }
-
     const absLogoUrl = `${window.location.origin}${LOGO_URL}`;
-    const doc = printWin.document;
-    doc.open();
-    doc.write(`<!DOCTYPE html>
+    printHtml(`<!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8" />
@@ -746,7 +739,7 @@ const CertificateModal = ({ isOpen, onClose, certificate }) => {
     .page { position: relative; width: 297mm; height: 210mm; overflow: hidden; background: #fff; }
     .bg-svg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; }
     .border-frame { position: absolute; inset: 6mm; border: 1.4px solid #c99b3b; z-index: 1; pointer-events: none; }
-    .content { position: relative; z-index: 2; width: 100%; height: 100%; padding: 9mm 22mm 10mm; display: flex; flex-direction: column; justify-content: space-between; text-align: center; }
+    .content { position: relative; z-index: 2; width: 100%; height: 100%; padding: 9mm 22mm 16mm; display: flex; flex-direction: column; justify-content: space-between; text-align: center; }
     .logo { height: 29mm; width: auto; object-fit: contain; display: block; margin: 0 auto; mix-blend-mode: multiply; }
     .addr-row { display: flex; align-items: center; justify-content: center; gap: 4mm; margin-top: 1.5mm; }
     .addr-row .line { width: 16mm; height: 1px; background: #94a3b8; }
@@ -808,9 +801,9 @@ const CertificateModal = ({ isOpen, onClose, certificate }) => {
       <path d="M0,0 L460,0 C295,62 155,126 0,192 Z" fill="#082752"/>
       <path d="M0,162 C155,102 292,48 438,0 L500,0 C315,60 165,130 0,195 Z" fill="url(#pgGoldTL)"/>
       <path d="M0,0 L405,0 C248,44 134,92 0,158 Z" fill="url(#pgNavy)"/>
-      <path d="M1122,794 L640,794 C830,738 976,682 1122,618 Z" fill="#082752"/>
-      <path d="M1122,638 C966,702 818,754 672,794 L606,794 C798,735 954,670 1122,598 Z" fill="url(#pgGoldBR)"/>
-      <path d="M1122,794 L708,794 C864,758 998,710 1122,646 Z" fill="url(#pgNavy)"/>
+      <path d="M1122,794 L720,794 C885,762 1015,730 1122,698 Z" fill="#082752"/>
+      <path d="M1122,714 C1012,744 880,772 745,794 L692,794 C855,758 998,722 1122,684 Z" fill="url(#pgGoldBR)"/>
+      <path d="M1122,794 L775,794 C918,770 1032,742 1122,716 Z" fill="url(#pgNavy)"/>
     </svg>
     <div class="border-frame"></div>
     <div class="content">
@@ -888,9 +881,6 @@ const CertificateModal = ({ isOpen, onClose, certificate }) => {
   </div>
 </body>
 </html>`);
-    doc.close();
-    printWin.focus();
-    setTimeout(() => printWin.print(), 650);
   };
 
   return (
@@ -972,13 +962,13 @@ const CertificateModal = ({ isOpen, onClose, certificate }) => {
               <path d="M0,0 L405,0 C248,44 134,92 0,158 Z" fill="url(#uiNavy)" />
               <path d="M135,0 L325,0 C235,55 155,90 0,128 Z" fill="#0d3f7c" opacity="0.38" />
 
-              {/* Bottom-right layered navy & metallic gold ribbons */}
-              <path d="M1122,794 L640,794 C830,738 976,682 1122,618 Z" fill="#082752" />
+              {/* Bottom-right layered navy & metallic gold ribbons (kept clear of Director name) */}
+              <path d="M1122,794 L720,794 C885,762 1015,730 1122,698 Z" fill="#082752" />
               <path
-                d="M1122,638 C966,702 818,754 672,794 L606,794 C798,735 954,670 1122,598 Z"
+                d="M1122,714 C1012,744 880,772 745,794 L692,794 C855,758 998,722 1122,684 Z"
                 fill="url(#uiGoldBR)"
               />
-              <path d="M1122,794 L708,794 C864,758 998,710 1122,646 Z" fill="url(#uiNavy)" />
+              <path d="M1122,794 L775,794 C918,770 1032,742 1122,716 Z" fill="url(#uiNavy)" />
             </svg>
 
             {/* Thin inset metallic gold border */}
@@ -988,7 +978,7 @@ const CertificateModal = ({ isOpen, onClose, certificate }) => {
             />
 
             {/* Foreground Content */}
-            <div className="relative z-20 h-full px-[7%] py-[3.8%] flex flex-col justify-between text-center">
+            <div className="relative z-20 h-full px-[7%] pt-[3.6%] pb-[6%] flex flex-col justify-between text-center">
               {/* Header: Logo & Address */}
               <div>
                 <img
