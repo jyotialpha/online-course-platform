@@ -431,6 +431,10 @@ class StudentController {
             totalQuestions: Number(attempt.totalQuestions) || 0,
             timeSpent: Number(attempt.timeSpent) || 0,
             completedAt: attempt.completedAt,
+            tabSwitchCount: Number(attempt.tabSwitchCount) || 0,
+            copyAttemptCount: Number(attempt.copyAttemptCount) || 0,
+            autoSubmittedReason: attempt.autoSubmittedReason || '',
+            violationLog: Array.isArray(attempt.violationLog) ? attempt.violationLog : [],
             rank: rankInfo.rank,
             totalParticipants: rankInfo.totalParticipants,
             totalEnrolled: rankInfo.totalEnrolled,
@@ -450,6 +454,10 @@ class StudentController {
       const bestScore =
         totalAttempts > 0 ? Math.max(...enrichedAttempts.map((a) => a.score)) : 0;
       const totalTestTimeSeconds = enrichedAttempts.reduce((s, a) => s + a.timeSpent, 0);
+      const flaggedAttemptsCount = enrichedAttempts.filter(
+        (a) => a.tabSwitchCount > 0 || a.copyAttemptCount > 0 || a.autoSubmittedReason === 'tab_switch_limit'
+      ).length;
+      const totalTabSwitches = enrichedAttempts.reduce((s, a) => s + (a.tabSwitchCount || 0), 0);
       const totalStudyMinutes = (student.enrolledCourses || []).reduce(
         (s, e) => s + (Number(e.progress?.timeSpent) || 0),
         0
@@ -506,7 +514,9 @@ class StudentController {
             averageScore,
             bestScore,
             totalTestTimeSeconds,
-            totalStudyMinutes
+            totalStudyMinutes,
+            flaggedAttemptsCount,
+            totalTabSwitches
           },
           enrolledCoursesDetailed,
           testAttempts: enrichedAttempts
@@ -536,7 +546,7 @@ class StudentController {
             { 'testResults.courseId': courseObjectId }
           ]
         })
-          .select('profile googleProfile email username enrolledCourses testResults.courseId testResults.chapterId testResults.chapterTitle testResults.score testResults.timeSpent testResults.completedAt createdAt')
+          .select('profile googleProfile email username enrolledCourses testResults.courseId testResults.chapterId testResults.chapterTitle testResults.score testResults.timeSpent testResults.completedAt testResults.tabSwitchCount testResults.copyAttemptCount testResults.autoSubmittedReason createdAt')
           .lean()
       ]);
 
@@ -601,6 +611,22 @@ class StudentController {
             .map((a) => a.chapterId.toString())
         );
 
+        const maxTabSwitches = attempts.reduce(
+          (max, a) => Math.max(max, Number(a.tabSwitchCount) || 0),
+          0
+        );
+        const totalTabSwitches = attempts.reduce(
+          (sum, a) => sum + (Number(a.tabSwitchCount) || 0),
+          0
+        );
+        const totalCopyAttempts = attempts.reduce(
+          (sum, a) => sum + (Number(a.copyAttemptCount) || 0),
+          0
+        );
+        const autoSubmittedCount = attempts.filter(
+          (a) => a.autoSubmittedReason === 'tab_switch_limit'
+        ).length;
+
         const displayName =
           student.profile?.name ||
           student.googleProfile?.name ||
@@ -632,6 +658,10 @@ class StudentController {
             : '',
           averageScore: attemptsCount > 0 ? averageScore : null,
           lastTestAt: latestAttempt ? latestAttempt.completedAt : null,
+          maxTabSwitches,
+          totalTabSwitches,
+          totalCopyAttempts,
+          autoSubmittedCount,
           rank: null
         };
       });

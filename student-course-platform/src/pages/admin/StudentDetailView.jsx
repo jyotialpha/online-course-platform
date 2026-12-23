@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  AlertTriangle,
   ArrowLeft,
   Award,
   BookOpen,
@@ -13,6 +14,8 @@ import {
   Clock,
   GraduationCap,
   Mail,
+  ShieldAlert,
+  ShieldCheck,
   Target,
   TrendingUp,
   Trophy,
@@ -279,6 +282,25 @@ const StudentDetailView = () => {
               </div>
             </div>
 
+            {/* Suspicious Activity Summary Banner */}
+            {(summary?.flaggedAttemptsCount || 0) > 0 && (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center flex-shrink-0">
+                  <ShieldAlert className="h-5 w-5" />
+                </div>
+                <div className="text-sm text-amber-900">
+                  <p className="font-bold">
+                    Suspicious Activity Detected ({summary.flaggedAttemptsCount}{' '}
+                    {summary.flaggedAttemptsCount === 1 ? 'attempt' : 'attempts'} flagged)
+                  </p>
+                  <p className="text-xs text-amber-800 mt-0.5">
+                    Total tab/app switches recorded across all mock tests:{' '}
+                    <strong>{summary.totalTabSwitches || 0}</strong>. Expand any flagged attempt below to view exact timestamps.
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* Enrolled Courses */}
             <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6">
               <h3 className="text-lg font-bold text-slate-900 mb-4 flex items-center gap-2">
@@ -410,6 +432,31 @@ const StudentDetailView = () => {
                                   Rank #{test.rank} of {test.totalParticipants}
                                 </span>
                               )}
+                              {test.autoSubmittedReason === 'tab_switch_limit' && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[11px] font-bold">
+                                  <ShieldAlert className="h-3 w-3" />
+                                  Auto-Submitted (Tab Limit)
+                                </span>
+                              )}
+                              {(test.tabSwitchCount || 0) > 0 && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-bold">
+                                  <AlertTriangle className="h-3 w-3" />
+                                  {test.tabSwitchCount} Tab {test.tabSwitchCount === 1 ? 'Switch' : 'Switches'}
+                                </span>
+                              )}
+                              {(test.copyAttemptCount || 0) > 0 && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 text-[11px] font-bold">
+                                  {test.copyAttemptCount} Copy {test.copyAttemptCount === 1 ? 'Attempt' : 'Attempts'}
+                                </span>
+                              )}
+                              {!(test.tabSwitchCount > 0) &&
+                                !(test.copyAttemptCount > 0) &&
+                                test.autoSubmittedReason !== 'tab_switch_limit' && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold">
+                                    <ShieldCheck className="h-3 w-3" />
+                                    Clean
+                                  </span>
+                                )}
                             </div>
 
                             <p className="text-xs text-slate-500 mt-1">
@@ -453,6 +500,33 @@ const StudentDetailView = () => {
                               className="overflow-hidden border-t border-slate-200 bg-slate-50"
                             >
                               <div className="p-4 space-y-2.5">
+                                {Array.isArray(test.violationLog) && test.violationLog.length > 0 && (
+                                  <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-3">
+                                    <p className="text-xs font-bold text-amber-900 flex items-center gap-1.5 mb-2">
+                                      <ShieldAlert className="h-3.5 w-3.5 text-amber-700" />
+                                      Activity / Integrity Log ({test.violationLog.length})
+                                    </p>
+                                    <div className="space-y-1">
+                                      {test.violationLog.map((ev, eIdx) => (
+                                        <div
+                                          key={eIdx}
+                                          className="flex items-center justify-between text-[11px] text-amber-900 bg-white/80 rounded-lg px-2.5 py-1.5 border border-amber-100"
+                                        >
+                                          <span className="font-semibold">
+                                            {ev.type === 'tab_switch'
+                                              ? `Tab / app switch${ev.awaySeconds ? ` (away ${ev.awaySeconds}s)` : ''}`
+                                              : ev.type === 'copy_attempt'
+                                              ? 'Copy / shortcut blocked'
+                                              : 'Fullscreen exited'}
+                                          </span>
+                                          <span className="text-amber-700 tabular-nums">
+                                            {formatDateTime(ev.at)}
+                                          </span>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
                                 {test.detailedAnswers && test.detailedAnswers.length > 0 ? (
                                   test.detailedAnswers.map((ans, qIdx) => (
                                     <div

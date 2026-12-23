@@ -326,7 +326,16 @@ router.post('/progress/chapter', authenticateToken, restrictTo('student'), async
 // Save test results (server-side grading - client scores are never trusted)
 router.post('/progress/test-result', authenticateToken, restrictTo('student'), async (req, res) => {
   try {
-    const { courseId, chapterId, timeSpent, answers } = req.body;
+    const {
+      courseId,
+      chapterId,
+      timeSpent,
+      answers,
+      tabSwitchCount = 0,
+      copyAttemptCount = 0,
+      autoSubmittedReason = '',
+      violationLog = []
+    } = req.body;
     const userId = req.user.id;
 
     if (!courseId || !chapterId || !Array.isArray(answers)) {
@@ -456,6 +465,23 @@ router.post('/progress/test-result', authenticateToken, restrictTo('student'), a
     const totalQuestions = chapter.questions.length;
     const score = Math.round((correctCount / totalQuestions) * 100);
 
+    // Sanitize anti-cheat telemetry before saving
+    const safeTabSwitches = Math.max(0, Math.min(100, Math.floor(Number(tabSwitchCount) || 0)));
+    const safeCopyAttempts = Math.max(0, Math.min(100, Math.floor(Number(copyAttemptCount) || 0)));
+    const allowedAutoReasons = new Set(['', 'time_up', 'tab_switch_limit']);
+    const safeAutoReason = allowedAutoReasons.has(autoSubmittedReason) ? autoSubmittedReason : '';
+    const allowedLogTypes = new Set(['tab_switch', 'copy_attempt', 'fullscreen_exit']);
+    const safeViolationLog = Array.isArray(violationLog)
+      ? violationLog
+          .filter((entry) => entry && allowedLogTypes.has(entry.type))
+          .slice(0, 20)
+          .map((entry) => ({
+            type: entry.type,
+            at: entry.at && !Number.isNaN(new Date(entry.at).getTime()) ? new Date(entry.at) : new Date(),
+            awaySeconds: Math.max(0, Math.min(86400, Math.round(Number(entry.awaySeconds) || 0)))
+          }))
+      : [];
+
     const previousBestAttempt = getBestAttempt(previousUserAttempts);
     const previousBestScore = previousBestAttempt ? previousBestAttempt.score : null;
     const attemptNumber = previousUserAttempts.length + 1;
@@ -471,6 +497,10 @@ router.post('/progress/test-result', authenticateToken, restrictTo('student'), a
       totalQuestions,
       correctAnswers: correctCount,
       timeSpent: clampedTimeSpent,
+      tabSwitchCount: safeTabSwitches,
+      copyAttemptCount: safeCopyAttempts,
+      autoSubmittedReason: safeAutoReason,
+      violationLog: safeViolationLog,
       answers: gradedAnswers,
       completedAt: new Date()
     };

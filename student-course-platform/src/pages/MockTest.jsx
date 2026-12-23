@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Award,
@@ -12,6 +13,8 @@ import {
   Loader2,
   Lock,
   RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
   TrendingUp,
   Trophy,
   UserCheck,
@@ -24,6 +27,18 @@ import { useAuth } from '../context/AuthContext';
 import progressService from '../services/progressService';
 import CertificateModal from '../components/student/CertificateModal';
 import Swal from 'sweetalert2';
+
+const MAX_TAB_SWITCHES = 3;
+const TAB_SWITCH_GRACE_MS = 1500; // Ignores ultra-brief glitches/accidental notification pulls < 1.5s
+
+const shuffleQuestions = (list) => {
+  const arr = [...(list || [])];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+};
 
 function MockTest() {
   const { courseId, subjectIndex, chapterIndex } = useParams();
@@ -55,18 +70,156 @@ function MockTest() {
     saving: false,
     error: '',
   });
+  // Anti-cheat state
+  const [shuffledQuestions, setShuffledQuestions] = useState([]);
+  const [tabSwitchCount, setTabSwitchCount] = useState(0);
+  const [copyAttemptCount, setCopyAttemptCount] = useState(0);
+  const [integrityToast, setIntegrityToast] = useState('');
 
   const answersRef = useRef({});
   const submittingRef = useRef(false);
   const endTimeRef = useRef(null);
+  const hiddenAtRef = useRef(null);
+  const tabSwitchCountRef = useRef(0);
+  const copyAttemptCountRef = useRef(0);
+  const violationLogRef = useRef([]);
+  const shuffledQuestionsRef = useRef([]);
+  const autoReasonRef = useRef('');
+  const toastTimerRef = useRef(null);
+
+  const showIntegrityToast = (msg) => {
+    setIntegrityToast(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setIntegrityToast(''), 3000);
+  };
+
+  const recordViolation = (type, awaySeconds = 0) => {
+    if (violationLogRef.current.length < 20) {
+      violationLogRef.current.push({
+        type,
+        at: new Date().toISOString(),
+        awaySeconds,
+      });
+    }
+  };
 
   useEffect(() => {
     answersRef.current = answers;
   }, [answers]);
 
   useEffect(() => {
+    shuffledQuestionsRef.current = shuffledQuestions;
+  }, [shuffledQuestions]);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
     fetchChapter();
   }, [courseId, subjectIndex, chapterIndex]);
+
+  // Anti-cheat listeners active ONLY while student is taking the test
+  useEffect(() => {
+    if (!testStarted || showResults) return;
+
+    const handleVisibilityChange = () => {
+      if (submittingRef.current) return;
+      if (document.hidden) {
+        if (!hiddenAtRef.current) {
+          hiddenAtRef.current = Date.now();
+        }
+        return;
+      }
+
+      // Returned to the exam tab/app
+      if (hiddenAtRef.current) {
+        const awayMs = Date.now() - hiddenAtRef.current;
+        hiddenAtRef.current = null;
+
+        // Safe grace window for accidental notification shade / tiny OS popups
+        if (awayMs < TAB_SWITCH_GRACE_MS) return;
+
+        const awaySeconds = Math.max(1, Math.round(awayMs / 1000));
+        const nextCount = tabSwitchCountRef.current + 1;
+        tabSwitchCountRef.current = nextCount;
+        setTabSwitchCount(nextCount);
+        recordViolation('tab_switch', awaySeconds);
+
+        if (nextCount >= MAX_TAB_SWITCHES) {
+          autoReasonRef.current = 'tab_switch_limit';
+          Swal.fire({
+            title: 'Test Auto-Submitted',
+            text: `You left the exam screen ${MAX_TAB_SWITCHES} times (away ${awaySeconds}s). Your test has been submitted automatically and flagged for review.`,
+            icon: 'error',
+            allowOutsideClick: false,
+            confirmButtonText: 'View Results',
+            confirmButtonColor: '#ef4444',
+          });
+          handleSubmitTest('tab_switch_limit');
+        } else if (nextCount === MAX_TAB_SWITCHES - 1) {
+          Swal.fire({
+            title: `Final Warning (${nextCount}/${MAX_TAB_SWITCHES})`,
+            text: `You were away from the exam for ${awaySeconds}s. One more tab or app switch will auto-submit your test immediately.`,
+            icon: 'warning',
+            confirmButtonText: 'Return to Exam',
+            confirmButtonColor: '#d97706',
+          });
+        } else {
+          Swal.fire({
+            title: `Warning (${nextCount}/${MAX_TAB_SWITCHES})`,
+            text: `Switching tabs or apps is not allowed during the mock test (away ${awaySeconds}s). This activity is logged for your teacher.`,
+            icon: 'warning',
+            confirmButtonText: 'Continue Exam',
+            confirmButtonColor: '#4f46e5',
+          });
+        }
+      }
+    };
+
+    const handleFullscreenChange = () => {
+      if (!document.fullscreenElement && !submittingRef.current) {
+        recordViolation('fullscreen_exit', 0);
+        showIntegrityToast('Fullscreen exited — this event has been logged.');
+      }
+    };
+
+    const handleKeyDown = (e) => {
+      const key = (e.key || '').toLowerCase();
+      if (
+        ((e.ctrlKey || e.metaKey) && ['c', 'v', 'x', 'a', 'p', 'u'].includes(key)) ||
+        e.key === 'PrintScreen'
+      ) {
+        e.preventDefault();
+        const nextCopy = copyAttemptCountRef.current + 1;
+        copyAttemptCountRef.current = nextCopy;
+        setCopyAttemptCount(nextCopy);
+        recordViolation('copy_attempt', 0);
+        showIntegrityToast('Copying & shortcuts are disabled during the mock test.');
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [testStarted, showResults]);
+
+  const handleBlockedCopyAction = (e) => {
+    if (!testStarted || showResults) return;
+    e.preventDefault();
+    const nextCopy = copyAttemptCountRef.current + 1;
+    copyAttemptCountRef.current = nextCopy;
+    setCopyAttemptCount(nextCopy);
+    recordViolation('copy_attempt', 0);
+    showIntegrityToast('Copy, paste & long-press are disabled during the exam.');
+  };
 
   // Whole-test wall-clock countdown (accurate even if student switches tabs or locks phone)
   useEffect(() => {
@@ -87,8 +240,8 @@ function MockTest() {
 
   // Auto-submit when whole-test timer hits zero
   useEffect(() => {
-    if (testStarted && !showResults && timeLeft === 0 && endTimeRef.current && (chapter?.questions?.length || 0) > 0) {
-      handleSubmitTest();
+    if (testStarted && !showResults && timeLeft === 0 && endTimeRef.current && (shuffledQuestionsRef.current.length || chapter?.questions?.length || 0) > 0) {
+      handleSubmitTest('time_up');
     }
   }, [timeLeft, testStarted, showResults]);
 
@@ -160,11 +313,31 @@ function MockTest() {
 
   const beginTestNow = () => {
     if (!chapter?.questions?.length || hasReachedMaxAttempts) return;
+    // Freshly shuffle questions for every attempt & reset anti-cheat counters
+    const randomized = shuffleQuestions(chapter.questions);
+    setShuffledQuestions(randomized);
+    shuffledQuestionsRef.current = randomized;
+    setAnswers({});
+    answersRef.current = {};
+    setCurrentQuestion(0);
+    setTabSwitchCount(0);
+    setCopyAttemptCount(0);
+    tabSwitchCountRef.current = 0;
+    copyAttemptCountRef.current = 0;
+    violationLogRef.current = [];
+    hiddenAtRef.current = null;
+    autoReasonRef.current = '';
+
     const durationSecs = getTestDurationSeconds(chapter);
     endTimeRef.current = Date.now() + durationSecs * 1000;
     setTimeLeft(durationSecs);
     setTestStartTime(Date.now());
     setTestStarted(true);
+
+    // Best-effort fullscreen (silently skipped on browsers like iOS Safari)
+    if (document.documentElement?.requestFullscreen && !document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});
+    }
   };
 
   // Show Name & Class confirmation popup (with Skip option) before starting timer
@@ -244,16 +417,24 @@ function MockTest() {
     }));
   };
 
-  const handleSubmitTest = async () => {
-    if (submittingRef.current || !chapter?.questions?.length) return;
+  const handleSubmitTest = async (forcedReason = '') => {
+    const activeQs =
+      shuffledQuestionsRef.current.length > 0
+        ? shuffledQuestionsRef.current
+        : chapter?.questions || [];
+    if (submittingRef.current || activeQs.length === 0) return;
     submittingRef.current = true;
     setSubmitting(true);
 
+    const effectiveAutoReason =
+      typeof forcedReason === 'string' && forcedReason ? forcedReason : autoReasonRef.current || '';
+
     const latestAnswers = answersRef.current;
-    const totalQuestions = chapter.questions.length;
+    const totalQuestions = activeQs.length;
     const timeSpentSeconds = testStartTime ? Math.round((Date.now() - testStartTime) / 1000) : 0;
 
-    const submissionAnswers = chapter.questions.map((question, index) => ({
+    // Submit answers matched strictly by questionId (works seamlessly with shuffled questions!)
+    const submissionAnswers = activeQs.map((question, index) => ({
       questionId: question._id || index.toString(),
       selectedOptionIndex: latestAnswers[index] !== undefined ? latestAnswers[index] : -1,
     }));
@@ -264,6 +445,10 @@ function MockTest() {
         chapterId: chapter._id,
         timeSpent: timeSpentSeconds,
         answers: submissionAnswers,
+        tabSwitchCount: tabSwitchCountRef.current,
+        copyAttemptCount: copyAttemptCountRef.current,
+        autoSubmittedReason: effectiveAutoReason,
+        violationLog: violationLogRef.current,
       });
 
       const serverResult = response?.data?.testResult;
@@ -302,17 +487,25 @@ function MockTest() {
       const rankLine = serverRanking?.rank
         ? ` | Class Rank: #${serverRanking.rank} of ${serverRanking.totalParticipants}`
         : '';
-      Swal.fire({
-        title: serverImprovement?.rankImproved
-          ? 'Rank Improved!'
-          : passed
-          ? 'Great job!'
-          : 'Test Submitted',
-        text: `Attempt #${serverResult?.attemptNumber || 1}: ${finalCorrect}/${finalTotal} (${finalScore}%)${rankLine}`,
-        icon: passed || serverImprovement?.rankImproved ? 'success' : 'info',
-        confirmButtonText: 'View Rank & Review',
-        confirmButtonColor: passed ? '#10b981' : '#4f46e5',
-      });
+      if (effectiveAutoReason !== 'tab_switch_limit') {
+        Swal.fire({
+          title: serverImprovement?.rankImproved
+            ? 'Rank Improved!'
+            : effectiveAutoReason === 'time_up'
+            ? 'Time Up — Test Submitted'
+            : passed
+            ? 'Great job!'
+            : 'Test Submitted',
+          text: `Attempt #${serverResult?.attemptNumber || 1}: ${finalCorrect}/${finalTotal} (${finalScore}%)${rankLine}`,
+          icon: passed || serverImprovement?.rankImproved ? 'success' : 'info',
+          confirmButtonText: 'View Rank & Review',
+          confirmButtonColor: passed ? '#10b981' : '#4f46e5',
+        });
+      }
+
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
 
       setShowResults(true);
       setTestStarted(false);
@@ -377,6 +570,15 @@ function MockTest() {
   const resetTest = () => {
     setAnswers({});
     answersRef.current = {};
+    setShuffledQuestions([]);
+    shuffledQuestionsRef.current = [];
+    setTabSwitchCount(0);
+    setCopyAttemptCount(0);
+    tabSwitchCountRef.current = 0;
+    copyAttemptCountRef.current = 0;
+    violationLogRef.current = [];
+    hiddenAtRef.current = null;
+    autoReasonRef.current = '';
     setGradedResult(null);
     setReviewMap({});
     setImprovement(null);
@@ -402,7 +604,8 @@ function MockTest() {
     );
   }
 
-  const questions = chapter?.questions || [];
+  const questions =
+    shuffledQuestions.length > 0 ? shuffledQuestions : chapter?.questions || [];
   const totalQuestions = questions.length;
   const answeredCount = Object.keys(answers).length;
 
@@ -522,6 +725,18 @@ function MockTest() {
               </div>
             </div>
           )}
+
+          {/* Anti-Cheat Exam Rules Notice */}
+          <div className="mb-5 rounded-xl bg-amber-50/90 border border-amber-200 px-3.5 py-3 text-left flex items-start gap-2.5">
+            <ShieldAlert className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+            <div className="text-[11px] sm:text-xs text-amber-900 leading-relaxed">
+              <p className="font-bold">Fair Exam Rules</p>
+              <p className="mt-0.5 text-amber-800">
+                Questions are shuffled. Copy/paste is disabled. Switching tabs or apps{' '}
+                <strong>{MAX_TAB_SWITCHES} times</strong> will auto-submit your test (brief accidental notifications under 1.5s are ignored). Activity is visible to your admin.
+              </p>
+            </div>
+          </div>
 
           <div className="space-y-2.5">
             {hasReachedMaxAttempts ? (
@@ -743,6 +958,34 @@ function MockTest() {
                 </p>
               </div>
             </div>
+
+            {(tabSwitchCount > 0 || copyAttemptCount > 0 || autoReasonRef.current === 'tab_switch_limit') && (
+              <div
+                className={`mt-4 rounded-xl px-4 py-3 text-left text-xs sm:text-sm flex items-start gap-2.5 border ${
+                  autoReasonRef.current === 'tab_switch_limit'
+                    ? 'bg-red-50 border-red-200 text-red-800'
+                    : 'bg-amber-50 border-amber-200 text-amber-900'
+                }`}
+              >
+                <ShieldAlert className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">
+                    {autoReasonRef.current === 'tab_switch_limit'
+                      ? 'Auto-submitted due to tab/app switch limit'
+                      : 'Exam activity recorded'}
+                  </p>
+                  <p className="text-xs opacity-90 mt-0.5">
+                    Tab/app switches: <strong>{tabSwitchCount}/{MAX_TAB_SWITCHES}</strong>
+                    {copyAttemptCount > 0 && (
+                      <>
+                        {' '}&middot; Blocked copy attempts: <strong>{copyAttemptCount}</strong>
+                      </>
+                    )}
+                    . This report is visible to your admin.
+                  </p>
+                </div>
+              </div>
+            )}
 
             {/* Certificate Banner */}
             <div className="mt-5 rounded-xl bg-gradient-to-r from-indigo-950 to-indigo-800 p-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-left">
@@ -1006,10 +1249,25 @@ function MockTest() {
   const progressPct = Math.round(((currentQuestion + 1) / totalQuestions) * 100);
 
   return (
-    <div className="min-h-[calc(100vh-56px)] lg:min-h-screen bg-slate-50 text-slate-900 pb-6">
+    <div
+      className="min-h-[calc(100vh-56px)] lg:min-h-screen bg-slate-50 text-slate-900 pb-6 select-none"
+      onCopy={handleBlockedCopyAction}
+      onCut={handleBlockedCopyAction}
+      onPaste={handleBlockedCopyAction}
+      onContextMenu={handleBlockedCopyAction}
+      style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
+    >
+      {/* Floating integrity warning toast */}
+      {integrityToast && (
+        <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 max-w-sm w-[92vw] px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0" />
+          <span>{integrityToast}</span>
+        </div>
+      )}
+
       {/* Sticky Test Header */}
       <header className="sticky top-14 lg:top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-3xl mx-auto px-3 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-3">
+        <div className="max-w-3xl mx-auto px-3 sm:px-5 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -1024,20 +1282,42 @@ function MockTest() {
                 {chapter.title}
               </p>
               <p className="text-[11px] sm:text-xs text-slate-500">
-                Question {currentQuestion + 1} of {totalQuestions} &middot; {answeredCount} answered
+                Q{currentQuestion + 1}/{totalQuestions} &middot; {answeredCount} answered
               </p>
             </div>
           </div>
 
-          <div
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold tabular-nums flex-shrink-0 border ${
-              isLowTime
-                ? 'bg-red-50 border-red-200 text-red-600'
-                : 'bg-slate-100 border-slate-200 text-slate-800'
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-            {formatTime(timeLeft)}
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+            <div
+              title="Tab/App switches detected"
+              className={`inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-full text-[11px] sm:text-xs font-bold tabular-nums border ${
+                tabSwitchCount >= MAX_TAB_SWITCHES
+                  ? 'bg-red-50 border-red-200 text-red-700'
+                  : tabSwitchCount > 0
+                  ? 'bg-amber-50 border-amber-200 text-amber-700'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+              }`}
+            >
+              {tabSwitchCount > 0 ? (
+                <ShieldAlert className="w-3.5 h-3.5" />
+              ) : (
+                <ShieldCheck className="w-3.5 h-3.5" />
+              )}
+              <span>
+                {tabSwitchCount}/{MAX_TAB_SWITCHES}
+              </span>
+            </div>
+
+            <div
+              className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs sm:text-sm font-bold tabular-nums border ${
+                isLowTime
+                  ? 'bg-red-50 border-red-200 text-red-600'
+                  : 'bg-slate-100 border-slate-200 text-slate-800'
+              }`}
+            >
+              <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              {formatTime(timeLeft)}
+            </div>
           </div>
         </div>
         <div className="h-1 bg-slate-100">
@@ -1130,7 +1410,7 @@ function MockTest() {
             {currentQuestion === totalQuestions - 1 ? (
               <button
                 type="button"
-                onClick={handleSubmitTest}
+                onClick={() => handleSubmitTest('')}
                 disabled={submitting}
                 className="flex-1 sm:flex-none min-h-[48px] px-6 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white text-sm font-bold inline-flex items-center justify-center gap-2 disabled:opacity-60 transition"
               >

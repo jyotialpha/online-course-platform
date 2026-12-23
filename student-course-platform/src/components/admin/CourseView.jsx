@@ -252,6 +252,15 @@ function CourseView() {
             ? 'score-mid'
             : 'score-low';
 
+        const integrityText =
+          s.attemptsCount === 0
+            ? '—'
+            : s.autoSubmittedCount > 0
+            ? `Auto-Sub (${s.maxTabSwitches} sw)`
+            : s.totalTabSwitches > 0 || s.totalCopyAttempts > 0
+            ? `${s.totalTabSwitches || 0} sw / ${s.totalCopyAttempts || 0} cp`
+            : 'Clean';
+
         return `
           <tr class="${rowClass}">
             <td class="tc">${rankBadge}</td>
@@ -264,6 +273,15 @@ function CourseView() {
             <td class="tc"><span class="${scoreClass}">${s.bestScore !== null ? `${escapeHtml(s.bestScore)}%` : '—'}</span></td>
             <td class="tc">${s.latestScore !== null ? `${escapeHtml(s.latestScore)}%` : '—'}</td>
             <td class="tc">${s.attemptsCount > 0 ? escapeHtml(formatDurationShort(s.bestTimeSpent)) : '—'}</td>
+            <td class="tc" style="font-size:9px;font-weight:700;color:${
+              s.autoSubmittedCount > 0
+                ? '#dc2626'
+                : s.totalTabSwitches > 0 || s.totalCopyAttempts > 0
+                ? '#b45309'
+                : s.attemptsCount > 0
+                ? '#059669'
+                : '#94a3b8'
+            };">${escapeHtml(integrityText)}</td>
             <td class="tl date-cell">${s.lastTestAt ? escapeHtml(formatAttemptDate(s.lastTestAt)) : '<span class="muted">Not attempted</span>'}</td>
           </tr>`;
       })
@@ -375,18 +393,19 @@ function CourseView() {
   <table>
     <thead>
       <tr>
-        <th style="width:7%;">Rank</th>
-        <th style="width:27%;text-align:left;">Student Name &amp; Email</th>
-        <th style="width:10%;">Class</th>
-        <th style="width:8%;">Attempts</th>
-        <th style="width:10%;">Best Score</th>
-        <th style="width:10%;">Latest Score</th>
-        <th style="width:10%;">Best Time</th>
-        <th style="width:18%;text-align:left;">Last Attempt</th>
+        <th style="width:6%;">Rank</th>
+        <th style="width:24%;text-align:left;">Student Name &amp; Email</th>
+        <th style="width:9%;">Class</th>
+        <th style="width:7%;">Att.</th>
+        <th style="width:9%;">Best</th>
+        <th style="width:9%;">Latest</th>
+        <th style="width:9%;">Time</th>
+        <th style="width:11%;">Integrity</th>
+        <th style="width:16%;text-align:left;">Last Attempt</th>
       </tr>
     </thead>
     <tbody>
-      ${rowsHtml || '<tr><td colspan="8" class="tc muted" style="padding:20px;">No students found for this selection.</td></tr>'}
+      ${rowsHtml || '<tr><td colspan="9" class="tc muted" style="padding:20px;">No students found for this selection.</td></tr>'}
     </tbody>
   </table>
 
@@ -1006,13 +1025,25 @@ function CourseView() {
                         </td>
                         <td className="px-4 py-3.5 whitespace-nowrap text-center">
                           {student.attemptsCount > 0 ? (
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700">
-                              {student.attemptsCount}
-                              {!selectedChapterId && student.testsAttempted > 0
-                                ? ` (${student.testsAttempted} ${student.testsAttempted === 1 ? 'test' : 'tests'
-                                })`
-                                : ''}
-                            </span>
+                            <div className="flex flex-col items-center gap-1">
+                              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-indigo-50 text-indigo-700">
+                                {student.attemptsCount}
+                                {!selectedChapterId && student.testsAttempted > 0
+                                  ? ` (${student.testsAttempted} ${student.testsAttempted === 1 ? 'test' : 'tests'
+                                  })`
+                                  : ''}
+                              </span>
+                              {student.autoSubmittedCount > 0 ? (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-700">
+                                  Auto-Sub ({student.maxTabSwitches} sw)
+                                </span>
+                              ) : student.totalTabSwitches > 0 || student.totalCopyAttempts > 0 ? (
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
+                                  ⚠ {student.totalTabSwitches || 0} sw
+                                  {student.totalCopyAttempts > 0 ? ` · ${student.totalCopyAttempts} cp` : ''}
+                                </span>
+                              ) : null}
+                            </div>
                           ) : (
                             <span className="text-xs text-gray-400">Not attempted</span>
                           )}

@@ -41,6 +41,16 @@ const userSchema = new mongoose.Schema({
     correctAnswers: { type: Number, required: true },
     timeSpent: { type: Number, required: true }, // Seconds
     completedAt: { type: Date, default: Date.now },
+    // Anti-cheat & integrity monitoring fields
+    tabSwitchCount: { type: Number, default: 0 },
+    copyAttemptCount: { type: Number, default: 0 },
+    autoSubmittedReason: { type: String, default: '' }, // '' | 'time_up' | 'tab_switch_limit'
+    violationLog: [{
+      _id: false,
+      type: { type: String }, // 'tab_switch' | 'copy_attempt' | 'fullscreen_exit'
+      at: { type: Date },
+      awaySeconds: { type: Number, default: 0 }
+    }],
     answers: [{
       questionId: { type: String, required: true },
       selectedAnswer: { type: String, required: true },
