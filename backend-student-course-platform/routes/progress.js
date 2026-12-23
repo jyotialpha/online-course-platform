@@ -334,8 +334,11 @@ router.post('/progress/test-result', authenticateToken, restrictTo('student'), a
     }
 
     // Run User and Course queries in parallel; keep Course lean
+    // (User is loaded lean; testResult push uses an atomic conditional update to enforce maxAttempts safely)
     const [user, course] = await Promise.all([
-      User.findById(userId),
+      User.findById(userId)
+        .select('enrolledCourses.courseId testResults.courseId testResults.chapterId testResults.score testResults.timeSpent testResults.completedAt')
+        .lean(),
       Course.findById(courseId).lean()
     ]);
 
@@ -343,8 +346,8 @@ router.post('/progress/test-result', authenticateToken, restrictTo('student'), a
       return res.status(404).json({ success: false, message: 'User not found' });
     }
 
-    const isEnrolled = user.enrolledCourses.some(
-      course => course.courseId.toString() === courseId
+    const isEnrolled = (user.enrolledCourses || []).some(
+      c => c.courseId && c.courseId.toString() === courseId
     );
     if (!isEnrolled) {
       return res.status(403).json({ success: false, message: 'Course not enrolled' });
@@ -372,6 +375,28 @@ router.post('/progress/test-result', authenticateToken, restrictTo('student'), a
 
     if (!chapter || !Array.isArray(chapter.questions) || chapter.questions.length === 0) {
       return res.status(404).json({ success: false, message: 'Chapter or questions not found' });
+    }
+
+    const chapterIdStr = chapter._id.toString();
+    const maxAttempts = Number(chapter.maxAttempts) > 0 ? Math.floor(Number(chapter.maxAttempts)) : 0;
+
+    // Pre-check previous attempts before grading/saving
+    const previousUserAttempts = (user.testResults || []).filter(
+      (r) =>
+        r.courseId &&
+        r.chapterId &&
+        r.courseId.toString() === courseId.toString() &&
+        r.chapterId.toString() === chapterIdStr
+    );
+
+    if (maxAttempts > 0 && previousUserAttempts.length >= maxAttempts) {
+      return res.status(403).json({
+        success: false,
+        code: 'MAX_ATTEMPTS_REACHED',
+        message: `Maximum attempt limit reached (${maxAttempts}/${maxAttempts}). You cannot retake this mock test.`,
+        maxAttempts,
+        attemptsUsed: previousUserAttempts.length
+      });
     }
 
     const clampedTimeSpent = Math.max(0, Math.min(86400, Math.round(Number(timeSpent) || 0)));
@@ -430,16 +455,7 @@ router.post('/progress/test-result', authenticateToken, restrictTo('student'), a
 
     const totalQuestions = chapter.questions.length;
     const score = Math.round((correctCount / totalQuestions) * 100);
-    const chapterIdStr = chapter._id.toString();
 
-    // Compute previous best directly from user.testResults (avoids double ranking DB scan!)
-    const previousUserAttempts = (user.testResults || []).filter(
-      (r) =>
-        r.courseId &&
-        r.chapterId &&
-        r.courseId.toString() === courseId.toString() &&
-        r.chapterId.toString() === chapterIdStr
-    );
     const previousBestAttempt = getBestAttempt(previousUserAttempts);
     const previousBestScore = previousBestAttempt ? previousBestAttempt.score : null;
     const attemptNumber = previousUserAttempts.length + 1;
@@ -459,8 +475,48 @@ router.post('/progress/test-result', authenticateToken, restrictTo('student'), a
       completedAt: new Date()
     };
 
-    user.testResults.push(testResult);
-    await user.save();
+    // Atomic conditional push so concurrent submissions cannot bypass maxAttempts
+    const courseObjectId = mongoose.Types.ObjectId.isValid(courseId)
+      ? new mongoose.Types.ObjectId(courseId)
+      : courseId;
+    const updateFilter = { _id: userId };
+    if (maxAttempts > 0) {
+      updateFilter.$expr = {
+        $lt: [
+          {
+            $size: {
+              $filter: {
+                input: { $ifNull: ['$testResults', []] },
+                as: 'tr',
+                cond: {
+                  $and: [
+                    { $eq: ['$$tr.courseId', courseObjectId] },
+                    { $eq: ['$$tr.chapterId', chapterIdStr] }
+                  ]
+                }
+              }
+            }
+          },
+          maxAttempts
+        ]
+      };
+    }
+
+    const updatedUser = await User.findOneAndUpdate(
+      updateFilter,
+      { $push: { testResults: testResult } },
+      { new: false, projection: { _id: 1 } }
+    ).lean();
+
+    if (!updatedUser) {
+      return res.status(403).json({
+        success: false,
+        code: 'MAX_ATTEMPTS_REACHED',
+        message: `Maximum attempt limit reached (${maxAttempts}/${maxAttempts}). You cannot retake this mock test.`,
+        maxAttempts,
+        attemptsUsed: maxAttempts
+      });
+    }
 
     // Compute authoritative ranking ONCE after saving
     const ranking = await computeChapterRanking(courseId, chapterIdStr, userId);
@@ -481,7 +537,11 @@ router.post('/progress/test-result', authenticateToken, restrictTo('student'), a
       data: {
         testResult,
         review,
-        ranking,
+        ranking: {
+          ...ranking,
+          maxAttempts,
+          attemptsRemaining: maxAttempts > 0 ? Math.max(0, maxAttempts - ranking.attemptsCount) : null
+        },
         improvement,
         organization: ORGANIZATION_NAME
       }
@@ -500,7 +560,9 @@ router.get('/mocktest/ranking/:courseId/:chapterId', authenticateToken, restrict
 
     const [user, course, ranking] = await Promise.all([
       User.findById(userId).select('enrolledCourses.courseId').lean(),
-      Course.findById(courseId).select('isDeleted status').lean(),
+      Course.findById(courseId)
+        .select('isDeleted status subjects.chapters._id subjects.chapters.maxAttempts')
+        .lean(),
       computeChapterRanking(courseId, chapterId, userId)
     ]);
 
@@ -519,10 +581,25 @@ router.get('/mocktest/ranking/:courseId/:chapterId', authenticateToken, restrict
       return res.status(410).json({ success: false, message: 'Course has been removed' });
     }
 
+    let maxAttempts = 0;
+    for (const subj of course.subjects || []) {
+      const ch = (subj.chapters || []).find(
+        (c) => c._id && c._id.toString() === chapterId.toString()
+      );
+      if (ch) {
+        maxAttempts = Number(ch.maxAttempts) > 0 ? Math.floor(Number(ch.maxAttempts)) : 0;
+        break;
+      }
+    }
+
     res.json({
       success: true,
       data: {
-        ranking,
+        ranking: {
+          ...ranking,
+          maxAttempts,
+          attemptsRemaining: maxAttempts > 0 ? Math.max(0, maxAttempts - ranking.attemptsCount) : null
+        },
         organization: ORGANIZATION_NAME
       }
     });

@@ -248,6 +248,16 @@ class CourseService {
             chapter.testDuration = 30;
           }
 
+          if (chapter.maxAttempts !== undefined && chapter.maxAttempts !== null && chapter.maxAttempts !== '') {
+            const limit = Number(chapter.maxAttempts);
+            if (!Number.isFinite(limit) || !Number.isInteger(limit) || limit < 0 || limit > 100) {
+              throw new Error(`Invalid maxAttempts in subject ${subjectIndex + 1}, chapter ${chapterIndex + 1}. Use 0 for unlimited or a whole number between 1 and 100.`);
+            }
+            chapter.maxAttempts = limit;
+          } else {
+            chapter.maxAttempts = 0;
+          }
+
           if (!chapter.questions || !Array.isArray(chapter.questions)) {
             throw new Error(`Chapter ${chapterIndex + 1} in subject ${subjectIndex + 1} must have questions array`);
           }

@@ -10,6 +10,7 @@ import {
   FileBadge,
   HelpCircle,
   Loader2,
+  Lock,
   RotateCcw,
   TrendingUp,
   Trophy,
@@ -149,8 +150,16 @@ function MockTest() {
     }
   };
 
+  const maxAttempts = Math.max(
+    0,
+    Math.floor(Number(chapter?.maxAttempts ?? ranking?.maxAttempts ?? 0) || 0)
+  );
+  const attemptsUsed = Number(ranking?.attemptsCount) || 0;
+  const attemptsRemaining = maxAttempts > 0 ? Math.max(0, maxAttempts - attemptsUsed) : null;
+  const hasReachedMaxAttempts = maxAttempts > 0 && attemptsUsed >= maxAttempts;
+
   const beginTestNow = () => {
-    if (!chapter?.questions?.length) return;
+    if (!chapter?.questions?.length || hasReachedMaxAttempts) return;
     const durationSecs = getTestDurationSeconds(chapter);
     endTimeRef.current = Date.now() + durationSecs * 1000;
     setTimeLeft(durationSecs);
@@ -161,6 +170,15 @@ function MockTest() {
   // Show Name & Class confirmation popup (with Skip option) before starting timer
   const startTest = () => {
     if (!chapter?.questions?.length) return;
+    if (hasReachedMaxAttempts) {
+      Swal.fire({
+        title: 'Attempt Limit Reached',
+        text: `You have used all ${maxAttempts} allowed ${maxAttempts === 1 ? 'attempt' : 'attempts'} for this mock test.`,
+        icon: 'info',
+        confirmButtonColor: '#4f46e5',
+      });
+      return;
+    }
     const initialName = user?.profile?.name || user?.name || user?.googleProfile?.name || '';
     const initialClass = user?.profile?.studentClass || user?.studentClass || '';
     setProfilePrompt({
@@ -300,13 +318,31 @@ function MockTest() {
       setTestStarted(false);
     } catch (error) {
       console.error('Failed to save test result:', error);
-      Swal.fire({
-        title: 'Submission Failed',
-        text: error.message || 'Could not submit your test. Please check your connection and try again.',
-        icon: 'error',
-        confirmButtonText: 'OK',
-        confirmButtonColor: '#ef4444',
-      });
+      if (error.code === 'MAX_ATTEMPTS_REACHED') {
+        setTestStarted(false);
+        endTimeRef.current = null;
+        if (chapter?._id) {
+          progressService
+            .getChapterRanking(courseId, chapter._id)
+            .then((res) => setRanking(res?.data?.ranking || null))
+            .catch(() => {});
+        }
+        Swal.fire({
+          title: 'Attempt Limit Reached',
+          text: error.message || 'You have reached the maximum number of attempts for this mock test.',
+          icon: 'warning',
+          confirmButtonText: 'OK',
+          confirmButtonColor: '#4f46e5',
+        });
+      } else {
+        Swal.fire({
+          title: 'Submission Failed',
+          text: error.message || 'Could not submit your test. Please check your connection and try again.',
+          icon: 'error',
+          confirmButtonText: 'OK',
+          confirmButtonColor: '#ef4444',
+        });
+      }
     } finally {
       submittingRef.current = false;
       setSubmitting(false);
@@ -419,7 +455,7 @@ function MockTest() {
             <p className="text-sm text-slate-500 mt-1">{chapter.courseTitle || 'Chapter Mock Test'}</p>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5 mb-6">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-6">
             <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-3 text-center">
               <p className="font-display text-lg font-extrabold text-slate-900 tabular-nums">
                 {totalQuestions}
@@ -435,6 +471,26 @@ function MockTest() {
             <div className="rounded-xl bg-slate-50 border border-slate-200/70 p-3 text-center">
               <p className="font-display text-lg font-extrabold text-slate-900 tabular-nums">60%</p>
               <p className="text-[11px] font-medium text-slate-500">Pass Mark</p>
+            </div>
+            <div className={`rounded-xl border p-3 text-center ${
+              hasReachedMaxAttempts
+                ? 'bg-red-50 border-red-200'
+                : maxAttempts > 0
+                ? 'bg-amber-50 border-amber-200'
+                : 'bg-slate-50 border-slate-200/70'
+            }`}>
+              <p className={`font-display text-lg font-extrabold tabular-nums ${
+                hasReachedMaxAttempts
+                  ? 'text-red-700'
+                  : maxAttempts > 0
+                  ? 'text-amber-700'
+                  : 'text-slate-900'
+              }`}>
+                {maxAttempts > 0 ? `${attemptsUsed}/${maxAttempts}` : '∞'}
+              </p>
+              <p className="text-[11px] font-medium text-slate-500">
+                {maxAttempts > 0 ? 'Attempts' : 'Unlimited'}
+              </p>
             </div>
           </div>
 
@@ -468,13 +524,26 @@ function MockTest() {
           )}
 
           <div className="space-y-2.5">
-            <button
-              type="button"
-              onClick={startTest}
-              className="w-full min-h-[48px] rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white text-sm font-bold shadow-sm transition"
-            >
-              {ranking?.attemptsCount > 0 ? 'Retake to Improve Rank' : 'Start Mock Test'}
-            </button>
+            {hasReachedMaxAttempts ? (
+              <div className="w-full min-h-[48px] px-4 py-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 text-center">
+                <Lock className="w-4 h-4 flex-shrink-0" />
+                <span>
+                  Maximum attempts reached ({attemptsUsed}/{maxAttempts})
+                </span>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={startTest}
+                className="w-full min-h-[48px] rounded-xl bg-indigo-600 hover:bg-indigo-700 active:scale-[0.98] text-white text-sm font-bold shadow-sm transition"
+              >
+                {attemptsUsed > 0
+                  ? attemptsRemaining !== null
+                    ? `Retake Test (${attemptsRemaining} left)`
+                    : 'Retake to Improve Rank'
+                  : 'Start Mock Test'}
+              </button>
+            )}
             {ranking?.attemptsCount > 0 && (
               <button
                 type="button"
@@ -591,7 +660,7 @@ function MockTest() {
 
         <CertificateModal
           isOpen={certificateModal.isOpen}
-          onClose={() => setCertificateModal({ isOpen: false, data: null, loading: false })}
+          onClose={() => setCertificateModal((prev) => ({ ...prev, isOpen: false }))}
           certificate={certificateModal.data}
         />
       </div>
@@ -701,14 +770,23 @@ function MockTest() {
             </div>
 
             <div className="mt-5 flex flex-col sm:flex-row gap-2.5">
-              <button
-                type="button"
-                onClick={resetTest}
-                className="flex-1 min-h-[46px] px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition"
-              >
-                <RotateCcw className="w-4 h-4" />
-                Try Again to Improve Rank
-              </button>
+              {hasReachedMaxAttempts ? (
+                <div className="flex-1 min-h-[46px] px-5 rounded-xl bg-slate-100 border border-slate-200 text-slate-600 text-sm font-semibold inline-flex items-center justify-center gap-2">
+                  <Lock className="w-4 h-4" />
+                  Limit Reached ({attemptsUsed}/{maxAttempts})
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={resetTest}
+                  className="flex-1 min-h-[46px] px-5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  {attemptsRemaining !== null
+                    ? `Try Again (${attemptsRemaining} left)`
+                    : 'Try Again to Improve Rank'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => navigate(`/student/course/${courseId}`)}
@@ -915,7 +993,7 @@ function MockTest() {
 
         <CertificateModal
           isOpen={certificateModal.isOpen}
-          onClose={() => setCertificateModal({ isOpen: false, data: null, loading: false })}
+          onClose={() => setCertificateModal((prev) => ({ ...prev, isOpen: false }))}
           certificate={certificateModal.data}
         />
       </div>

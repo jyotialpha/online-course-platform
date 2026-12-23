@@ -216,6 +216,12 @@ function CourseLearning() {
   const testDurationLabel = `${
     Number(activeChapter?.testDuration) > 0 ? activeChapter.testDuration : 30
   } min total`;
+  const maxAttemptsValue =
+    Number(activeChapter?.maxAttempts) > 0 ? Math.floor(Number(activeChapter.maxAttempts)) : 0;
+  const maxAttemptsLabel =
+    maxAttemptsValue > 0
+      ? `Max ${maxAttemptsValue} ${maxAttemptsValue === 1 ? 'attempt' : 'attempts'}`
+      : 'Unlimited attempts';
   const overallProgress = Math.min(100, progress?.overallProgress || 0);
   const isFirstChapter = currentSubject === 0 && currentChapter === 0;
   const isLastChapter =
@@ -558,7 +564,7 @@ function CourseLearning() {
                           {questionCount > 0
                             ? `Practice ${questionCount} ${
                                 questionCount === 1 ? 'question' : 'questions'
-                              }${testDurationLabel ? ` (${testDurationLabel})` : ''} with instant explanations & class rank.`
+                              }${testDurationLabel ? ` (${testDurationLabel})` : ''} · ${maxAttemptsLabel} · Instant explanations & class rank.`
                             : 'Quiz questions for this chapter will appear here once added.'}
                         </p>
                       </div>

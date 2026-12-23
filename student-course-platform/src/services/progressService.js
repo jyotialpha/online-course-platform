@@ -47,7 +47,12 @@ class ProgressService {
       });
 
       if (!response.ok) {
-        throw new Error('Failed to save test result');
+        const errData = await response.json().catch(() => ({}));
+        const error = new Error(errData.message || 'Failed to save test result');
+        error.code = errData.code;
+        error.maxAttempts = errData.maxAttempts;
+        error.attemptsUsed = errData.attemptsUsed;
+        throw error;
       }
 
       const result = await response.json();

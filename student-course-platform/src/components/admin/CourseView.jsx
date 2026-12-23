@@ -654,6 +654,15 @@ function CourseView() {
                                         ? `${chapter.testDuration} min total`
                                         : '30 min total'}
                                     </span>
+                                    <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${
+                                      Number(chapter.maxAttempts) > 0
+                                        ? 'bg-amber-50 text-amber-700'
+                                        : 'bg-slate-100 text-slate-600'
+                                    }`}>
+                                      {Number(chapter.maxAttempts) > 0
+                                        ? `Max ${chapter.maxAttempts} ${Number(chapter.maxAttempts) === 1 ? 'attempt' : 'attempts'}`
+                                        : 'Unlimited'}
+                                    </span>
                                     <span className="text-xs text-gray-500">
                                       {chapter.questions?.length || 0} questions
                                     </span>

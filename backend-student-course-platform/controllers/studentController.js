@@ -527,7 +527,7 @@ class StudentController {
       const courseObjectId = new mongoose.Types.ObjectId(courseId);
       const [course, studentsRaw] = await Promise.all([
         Course.findById(courseId)
-          .select('title subjects.title subjects.chapters._id subjects.chapters.title subjects.chapters.testDuration subjects.chapters.questions._id isDeleted status')
+          .select('title subjects.title subjects.chapters._id subjects.chapters.title subjects.chapters.testDuration subjects.chapters.maxAttempts subjects.chapters.questions._id isDeleted status')
           .lean(),
         User.find({
           role: 'student',
@@ -560,7 +560,8 @@ class StudentController {
               title: chapter.title || 'Untitled Test',
               subjectTitle: subject.title || '',
               questionCount: chapter.questions?.length || 0,
-              testDuration: Number(chapter.testDuration) > 0 ? Number(chapter.testDuration) : 30
+              testDuration: Number(chapter.testDuration) > 0 ? Number(chapter.testDuration) : 30,
+              maxAttempts: Number(chapter.maxAttempts) > 0 ? Math.floor(Number(chapter.maxAttempts)) : 0
             });
           }
         }

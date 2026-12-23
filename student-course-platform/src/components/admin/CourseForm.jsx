@@ -35,6 +35,7 @@ function CourseForm() {
             description: '',
             pdf: null,
             testDuration: 30,
+            maxAttempts: 0,
             questions: [
             {
             question: '',
@@ -146,6 +147,9 @@ function CourseForm() {
                 testDuration: ch.testDuration !== '' && ch.testDuration !== undefined && ch.testDuration !== null && Number(ch.testDuration) > 0
                   ? Math.max(1, Math.min(600, Math.round(Number(ch.testDuration))))
                   : 30,
+                maxAttempts: ch.maxAttempts !== '' && ch.maxAttempts !== undefined && ch.maxAttempts !== null && Number(ch.maxAttempts) > 0
+                  ? Math.min(100, Math.floor(Number(ch.maxAttempts)))
+                  : 0,
                 questions: processedQuestions
               };
             })
@@ -288,6 +292,8 @@ function CourseForm() {
               title: '',
               description: '',
               pdf: null,
+              testDuration: 30,
+              maxAttempts: 0,
               questions: [
                 {
                   question: '',
@@ -312,7 +318,8 @@ function CourseForm() {
         title: '',
         description: '',
         pdf: null,
-        testDuration: '',
+        testDuration: 30,
+        maxAttempts: 0,
         questions: [
           {
             question: '',
@@ -946,30 +953,58 @@ Explanation: ଦୁଇ ଯୋଗ ତିନି ସମାନ ପାଞ୍ଚ।`;
                               </div>
                             </div>
 
-                            {/* Total Mock Test Duration */}
-                            <div>
-                              <label className="block text-sm font-medium text-gray-700 mb-1">
-                                Total Mock Test Time (minutes)
-                              </label>
-                              <input
-                                type="number"
-                                min="1"
-                                max="600"
-                                value={chapter.testDuration ?? 30}
-                                onChange={(e) =>
-                                  handleChapterChange(
-                                    subjectIndex,
-                                    chapterIndex,
-                                    'testDuration',
-                                    e.target.value
-                                  )
-                                }
-                                placeholder="e.g. 30"
-                                className="w-full sm:w-64 p-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                              />
-                              <p className="text-xs text-gray-500 mt-1">
-                                Single countdown timer for the entire mock test from start to submit (1–600 minutes).
-                              </p>
+                            {/* Total Mock Test Duration & Max Attempts */}
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                              <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">
+                                  Total Mock Test Time (minutes)
+                                </label>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  max="600"
+                                  value={chapter.testDuration ?? 30}
+                                  onChange={(e) =>
+                                    handleChapterChange(
+                                      subjectIndex,
+                                      chapterIndex,
+                                      'testDuration',
+                                      e.target.value
+                                    )
+                                  }
+                                  placeholder="e.g. 30"
+                                  className="w-full p-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                                />
+                                <p className="text-xs text-gray-500 mt-1">
+                                  Single countdown timer for the entire mock test from start to submit (1–600 minutes).
+                                </p>
+                              </div>
+
+                              <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">
+                                  Max Attempts Allowed
+                                </label>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  max="100"
+                                  step="1"
+                                  value={chapter.maxAttempts ?? 0}
+                                  onChange={(e) =>
+                                    handleChapterChange(
+                                      subjectIndex,
+                                      chapterIndex,
+                                      'maxAttempts',
+                                      e.target.value
+                                    )
+                                  }
+                                  placeholder="0 = Unlimited"
+                                  className="w-full p-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                                />
+                                <p className="text-xs text-gray-500 mt-1">
+                                  Enter <strong>0</strong> for unlimited attempts, or 1–100 to limit how many times each student can take this test.
+                                </p>
+                              </div>
                             </div>
 
                             {/* Questions Section */}

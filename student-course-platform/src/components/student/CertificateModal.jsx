@@ -409,39 +409,61 @@ const drawScallopedSealCanvas = (ctx, cx, cy) => {
 
 const CertificateModal = ({ isOpen, onClose, certificate }) => {
   const [downloading, setDownloading] = useState(false);
+  const onCloseRef = useRef(onClose);
   const historyPushedRef = useRef(false);
 
-  // Intercept browser/mobile Back button so closing the certificate returns to the score page
+  // Keep latest onClose without re-triggering history effect on every render
   useEffect(() => {
-    if (!isOpen || !certificate) return;
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
-    window.history.pushState({ certificateModalOpen: true }, '');
-    historyPushedRef.current = true;
+  const shouldShow = Boolean(isOpen && certificate);
+
+  // Intercept mobile/browser Back button so pressing Back closes ONLY the modal
+  // and keeps the student on the score page (preserving React Router history state!)
+  useEffect(() => {
+    if (!shouldShow) return;
+
+    // Push a single guarded history entry while preserving React Router's usr/key/idx
+    if (!window.history.state?.__certificateModal) {
+      const nextState = { ...(window.history.state || {}), __certificateModal: true };
+      const baseUrl = window.location.href.split('#')[0];
+      window.history.pushState(nextState, '', `${baseUrl}#certificate`);
+      historyPushedRef.current = true;
+    }
 
     const handlePopState = () => {
-      historyPushedRef.current = false;
-      onClose();
+      if (!window.history.state?.__certificateModal) {
+        historyPushedRef.current = false;
+        onCloseRef.current();
+      }
+    };
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        handleClose();
+      }
     };
 
     window.addEventListener('popstate', handlePopState);
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('popstate', handlePopState);
-      if (historyPushedRef.current && window.history.state?.certificateModalOpen) {
-        historyPushedRef.current = false;
-        window.history.back();
-      }
+      window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, certificate, onClose]);
+  }, [shouldShow]);
 
   const handleClose = () => {
-    if (historyPushedRef.current && window.history.state?.certificateModalOpen) {
+    if (window.history.state?.__certificateModal && historyPushedRef.current) {
+      historyPushedRef.current = false;
       window.history.back();
     } else {
-      onClose();
+      historyPushedRef.current = false;
+      onCloseRef.current();
     }
   };
 
-  if (!isOpen || !certificate) return null;
+  if (!shouldShow) return null;
 
   const isAchievement =
     certificate.certificateType === 'achievement' || certificate.bestScore >= 60;
@@ -884,8 +906,17 @@ const CertificateModal = ({ isOpen, onClose, certificate }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4">
-      <div className="bg-white rounded-2xl max-w-5xl w-full max-h-[95vh] overflow-y-auto shadow-2xl">
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
+      onClick={handleClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Linnet Classes Certificate"
+    >
+      <div
+        className="bg-white rounded-2xl max-w-5xl w-full max-h-[95vh] overflow-y-auto shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Modal Header */}
         <div className="sticky top-0 z-20 bg-white border-b border-slate-200 px-4 py-3 sm:px-6 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
